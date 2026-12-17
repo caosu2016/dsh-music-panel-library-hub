@@ -9,6 +9,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.breezeshaw.musiclibrary.data.PcPreferences
+import com.breezeshaw.musiclibrary.data.PcPlaylist
 import com.breezeshaw.musiclibrary.data.PcSync
 import com.breezeshaw.musiclibrary.data.PcSyncWorker
 import com.breezeshaw.musiclibrary.data.PcTrack
@@ -26,6 +27,7 @@ import java.io.File
 data class LibraryUiState(
     val tracks: List<Track> = emptyList(),
     val pcTracks: List<PcTrack> = emptyList(),
+    val pcPlaylists: List<PcPlaylist> = emptyList(),
     val pcServer: String = "",
     val pcConfigured: Boolean = false,
     val pcBusy: Boolean = false,
@@ -251,10 +253,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val info = withContext(Dispatchers.IO) { PcSync.test(config) }
                 PcPreferences.save(app, config)
                 val tracks = withContext(Dispatchers.IO) { PcSync.sync(app, config) }
+                val playlists = withContext(Dispatchers.IO) { PcSync.fetchPlaylists(config) }
                 PcSyncWorker.schedule(app)
                 _uiState.update {
                     it.copy(
                         pcTracks = tracks,
+                        pcPlaylists = playlists,
                         pcServer = config.server,
                         pcConfigured = true,
                         pcBusy = false,
@@ -278,9 +282,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(pcBusy = true, pcError = null, pcMessage = "正在同步 PC 主库…") }
             try {
                 val tracks = withContext(Dispatchers.IO) { PcSync.sync(app, config) }
+                val playlists = withContext(Dispatchers.IO) { PcSync.fetchPlaylists(config) }
                 _uiState.update {
                     it.copy(
                         pcTracks = tracks,
+                        pcPlaylists = playlists,
                         pcBusy = false,
                         pcError = null,
                         pcMessage = "已同步 ${tracks.size} 首；仅使用非计费 Wi‑Fi，每 12 小时后台检查一次",
@@ -297,7 +303,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         PcPreferences.clear(app)
         PcSyncWorker.cancel(app)
         _uiState.update {
-            it.copy(pcConfigured = false, pcServer = "", pcTracks = emptyList(), pcError = null, pcMessage = "已断开 PC 主库；本机音乐库不受影响。", pcLastSync = 0, pcDownloading = emptySet(), pcBulkRunning = false, pcStarUpdating = emptySet())
+            it.copy(pcConfigured = false, pcServer = "", pcTracks = emptyList(), pcPlaylists = emptyList(), pcError = null, pcMessage = "已断开 PC 主库；本机音乐库不受影响。", pcLastSync = 0, pcDownloading = emptySet(), pcBulkRunning = false, pcStarUpdating = emptySet())
         }
     }
 

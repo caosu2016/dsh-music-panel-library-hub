@@ -89,11 +89,21 @@ internal fun PcLibraryTab(
                     buildString {
                         append("共 ${state.pcTracks.size} 首")
                         append(" · 已离线 ${state.pcTracks.count { !it.offlinePath.isNullOrBlank() }} 首")
+                        append(" · 歌单 ${state.pcPlaylists.size} 个")
                         if (state.pcLastSync > 0) append(" · 上次同步 ${formatTime(state.pcLastSync)}")
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
+                if (state.pcPlaylists.isNotEmpty()) {
+                    Text(
+                        state.pcPlaylists.joinToString("　") { "${it.name}（${it.songCount}）" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         Row(

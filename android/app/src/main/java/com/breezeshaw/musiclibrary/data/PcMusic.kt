@@ -53,6 +53,14 @@ data class PcServerInfo(
     val serverVersion: String,
 )
 
+data class PcPlaylist(
+    val id: String,
+    val name: String,
+    val songCount: Int,
+    val songIds: List<String>,
+    val changed: String = "",
+)
+
 class PcSyncException(message: String) : Exception(message)
 
 object PcPreferences {
@@ -222,6 +230,35 @@ class SubsonicClient(config: PcServerConfig) {
         return tracks
     }
 
+    /** Fetch playlists and their ordered song ids from the hub. */
+    fun fetchPlaylists(): List<PcPlaylist> {
+        val response = requestJson("getPlaylists.view")
+        val summaries = response.optJSONObject("playlists")?.optJSONArray("playlist") ?: return emptyList()
+        val result = ArrayList<PcPlaylist>()
+        for (index in 0 until summaries.length()) {
+            val summary = summaries.optJSONObject(index) ?: continue
+            val id = summary.optString("id")
+            if (id.isEmpty()) continue
+            val detail = requestJson("getPlaylist.view", mapOf("id" to id)).optJSONObject("playlist") ?: summary
+            val entries = detail.optJSONArray("entry")
+            val songIds = ArrayList<String>()
+            if (entries != null) {
+                for (entryIndex in 0 until entries.length()) {
+                    val songId = entries.optJSONObject(entryIndex)?.optString("id").orEmpty()
+                    if (songId.isNotEmpty()) songIds += songId
+                }
+            }
+            result += PcPlaylist(
+                id = id,
+                name = detail.optString("name").ifBlank { "未命名歌单" },
+                songCount = songIds.size,
+                songIds = songIds,
+                changed = detail.optString("changed"),
+            )
+        }
+        return result
+    }
+
     fun streamUrl(songId: String, maxBitRate: Int = 0): String = endpoint(
         "stream.view",
         buildMap {
@@ -249,6 +286,9 @@ object PcSync {
         PcPreferences.markSynced(context.applicationContext, tracks.size)
         return tracks
     }
+
+    fun fetchPlaylists(config: PcServerConfig): List<PcPlaylist> =
+        SubsonicClient(config).fetchPlaylists()
 
     fun streamUrl(context: Context, songId: String): String? {
         val config = PcPreferences.read(context) ?: return null
