@@ -37,6 +37,7 @@ data class LibraryUiState(
     val pcDownloading: Set<String> = emptySet(),
     val pcBulkRunning: Boolean = false,
     val pcStarUpdating: Set<String> = emptySet(),
+    val pcPlaylistBusy: Boolean = false,
     val uploadingLocal: Set<Long> = emptySet(),
     val localMessage: String? = null,
     val isScanning: Boolean = false,
@@ -192,6 +193,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun addTrackToPcPlaylist(playlist: PcPlaylist, track: PcTrack) {
+        val config = PcPreferences.read(app) ?: return
+        if (playlist.songIds.contains(track.id)) {
+            _uiState.update { it.copy(pcError = null, pcMessage = "“${track.title}”已经在歌单“${playlist.name}”中。") }
+            return
+        }
+        if (_uiState.value.pcPlaylistBusy) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(pcPlaylistBusy = true, pcError = null) }
+            try {
+                val playlists = withContext(Dispatchers.IO) { PcSync.addSongToPlaylist(config, playlist.id, track.id) }
+                _uiState.update {
+                    it.copy(pcPlaylists = playlists, pcPlaylistBusy = false, pcMessage = "已将“${track.title}”加入歌单“${playlist.name}”。")
+                }
+            } catch (error: Exception) {
+                _uiState.update { it.copy(pcPlaylistBusy = false, pcError = error.message ?: "加入歌单失败") }
+            }
+        }
+    }
+
+    fun createPcPlaylistWithTrack(name: String, track: PcTrack) {
+        val config = PcPreferences.read(app) ?: return
+        val cleanName = name.trim().take(80)
+        if (cleanName.isEmpty()) {
+            _uiState.update { it.copy(pcError = "请填写歌单名称") }
+            return
+        }
+        if (_uiState.value.pcPlaylistBusy) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(pcPlaylistBusy = true, pcError = null) }
+            try {
+                val playlists = withContext(Dispatchers.IO) { PcSync.createPlaylistWithSong(config, cleanName, track.id) }
+                _uiState.update {
+                    it.copy(pcPlaylists = playlists, pcPlaylistBusy = false, pcMessage = "已新建歌单“$cleanName”并加入“${track.title}”。")
+                }
+            } catch (error: Exception) {
+                _uiState.update { it.copy(pcPlaylistBusy = false, pcError = error.message ?: "新建歌单失败") }
+            }
+        }
+    }
+
     fun uploadLocal(track: Track) {
         val config = PcPreferences.read(app)
         if (config == null) {
@@ -303,7 +345,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         PcPreferences.clear(app)
         PcSyncWorker.cancel(app)
         _uiState.update {
-            it.copy(pcConfigured = false, pcServer = "", pcTracks = emptyList(), pcPlaylists = emptyList(), pcError = null, pcMessage = "已断开 PC 主库；本机音乐库不受影响。", pcLastSync = 0, pcDownloading = emptySet(), pcBulkRunning = false, pcStarUpdating = emptySet())
+            it.copy(pcConfigured = false, pcServer = "", pcTracks = emptyList(), pcPlaylists = emptyList(), pcError = null, pcMessage = "已断开 PC 主库；本机音乐库不受影响。", pcLastSync = 0, pcDownloading = emptySet(), pcBulkRunning = false, pcStarUpdating = emptySet(), pcPlaylistBusy = false)
         }
     }
 

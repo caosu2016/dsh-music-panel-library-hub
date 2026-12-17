@@ -106,6 +106,8 @@ class MainActivity : ComponentActivity() {
                     onDownloadRemainingPc = viewModel::downloadRemainingPc,
                     onTogglePcStar = viewModel::togglePcStar,
                     onUploadLocal = viewModel::uploadLocal,
+                    onAddToPcPlaylist = viewModel::addTrackToPcPlaylist,
+                    onCreatePcPlaylistWithTrack = viewModel::createPcPlaylistWithTrack,
                     onTogglePlayback = viewModel::togglePlayback,
                 )
             }
@@ -129,6 +131,8 @@ private fun LibraryScreen(
     onDownloadRemainingPc: () -> Unit,
     onTogglePcStar: (PcTrack) -> Unit,
     onUploadLocal: (Track) -> Unit,
+    onAddToPcPlaylist: (com.breezeshaw.musiclibrary.data.PcPlaylist, PcTrack) -> Unit,
+    onCreatePcPlaylistWithTrack: (String, PcTrack) -> Unit,
     onTogglePlayback: () -> Unit,
 ) {
     val stats = remember(state.tracks) { state.tracks.stats() }
@@ -191,6 +195,8 @@ private fun LibraryScreen(
                     onDownloadPc = onDownloadPc,
                     onDownloadRemainingPc = onDownloadRemainingPc,
                     onToggleStar = onTogglePcStar,
+                    onAddToPlaylist = onAddToPcPlaylist,
+                    onCreatePlaylistWithTrack = onCreatePcPlaylistWithTrack,
                 )
                 return@Column
             }

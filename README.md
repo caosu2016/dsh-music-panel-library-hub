@@ -17,7 +17,7 @@
 - DSH 的 Navidrome 连接已配置，账号 `admin`，启用完整曲库与保存密码选项；安装 ffmpeg 后，DSH 已能经 Navidrome 播放 `wukong.flac`，播放位置正常推进。
 - 手机访问 PC 使用 `http://192.168.1.4:4533`。需要 Windows 防火墙允许 TCP 4533 入站；当前 WLAN 被 Windows 标记为“公用”，本会话无管理员权限，未能修改防火墙规则。
 - Windows 当前用户启动文件夹已创建 `BreezeMusicHub.lnk`，登录时用隐藏 PowerShell 以 `-ExecutionPolicy Bypass` 运行 `pc/start-music-hub.ps1`。已模拟验证：停止 Navidrome 和上传服务后启动该快捷方式，4533 返回 200、4534 `/health` 正常。
-- 安卓端已到 **0.6.0 调试版**：
+- 安卓端已到 **0.7.0 调试版**：
   - 本机曲库扫描、搜索、SQLite 缓存和基础播放。
   - 增加「PC 主库」页，可按 Subsonic/Navidrome 地址、用户名、密码连接。
   - 「立即同步」读取 PC 主库的全部歌曲资料并缓存为数据库；PC 歌曲可在手机端点击播放。
@@ -28,7 +28,8 @@
   - 0.4.0 增加 PC 主库收藏：每首 PC 曲目可点星标/取消，调用 Subsonic `star.view`/`unstar.view` 写入 Navidrome 服务端，再用 `search3` 返回的 `starred` 时间戳在重装/换机后恢复。
   - 0.5.0 增加手机音频上传 PC：本机曲目旁点“上传到 PC”，向伴生上传服务 `:4534/upload` 发送音频；服务验证手机从主库密码派生的 SHA‑256 凭据，将文件原子写入 `D:\MusicLibrary\Inbox`，等待 Navidrome 扫描结束后返回，手机随即刷新 PC 主库。
   - 注意：歌单双向同步尚未实现；上传功能已通过桌面 HTTP 端到端模拟，但尚未在安卓真机执行。
-  - 0.6.0 同步 PC 主库歌单：使用 Subsonic `getPlaylists` + `getPlaylist` 拉取每个歌单的有序曲目 ID 与数量，在 PC 主库页显示。目前是**只读展示**，尚未提供手机端新建、改名、加歌或移除。
+  - 0.6.0 同步 PC 主库歌单：使用 Subsonic `getPlaylists` + `getPlaylist` 拉取每个歌单的有序曲目 ID 与数量，在 PC 主库页显示。
+  - 0.7.0 增加手机端写歌单：每首 PC 曲目点“歌单”，可加入已有歌单，或输入名称“新建并加入”；重复歌曲会在 UI 标记并禁止重复添加。写入 Subsonic `updatePlaylist`/`createPlaylist` 后重新拉取列表。改名、删除歌单和移出歌曲尚无 UI。
 
 ## PC 伴生上传服务
 

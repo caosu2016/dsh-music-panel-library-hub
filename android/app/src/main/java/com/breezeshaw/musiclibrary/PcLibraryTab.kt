@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.breezeshaw.musiclibrary.data.PcTrack
+import com.breezeshaw.musiclibrary.data.PcPlaylist
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -58,7 +60,10 @@ internal fun PcLibraryTab(
     onDownloadPc: (PcTrack) -> Unit,
     onDownloadRemainingPc: () -> Unit,
     onToggleStar: (PcTrack) -> Unit,
+    onAddToPlaylist: (PcPlaylist, PcTrack) -> Unit,
+    onCreatePlaylistWithTrack: (String, PcTrack) -> Unit,
 ) {
+    var playlistTarget by remember { mutableStateOf<PcTrack?>(null) }
     if (!state.pcConfigured) {
         ConnectPcForm(state = state, onConnectPc = onConnectPc)
         return
@@ -158,11 +163,78 @@ internal fun PcLibraryTab(
                         onClick = { onPlayPc(track) },
                         onDownload = { onDownloadPc(track) },
                         onToggleStar = { onToggleStar(track) },
+                        onChoosePlaylist = { playlistTarget = track },
                     )
                 }
             }
         }
     }
+    playlistTarget?.let { track ->
+        AddToPlaylistDialog(
+            track = track,
+            playlists = state.pcPlaylists,
+            busy = state.pcPlaylistBusy,
+            onDismiss = { playlistTarget = null },
+            onAdd = { playlist ->
+                onAddToPlaylist(playlist, track)
+                playlistTarget = null
+            },
+            onCreate = { name ->
+                onCreatePlaylistWithTrack(name, track)
+                playlistTarget = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun AddToPlaylistDialog(
+    track: PcTrack,
+    playlists: List<PcPlaylist>,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onAdd: (PcPlaylist) -> Unit,
+    onCreate: (String) -> Unit,
+) {
+    var newName by remember(track.id) { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("将“${track.title}”加入歌单") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (playlists.isEmpty()) {
+                    Text("PC 主库还没有歌单。可以在下面新建一个。", style = MaterialTheme.typography.bodySmall)
+                }
+                playlists.forEach { playlist ->
+                    val already = playlist.songIds.contains(track.id)
+                    TextButton(onClick = { onAdd(playlist) }, enabled = !busy && !already) {
+                        Text(
+                            buildString {
+                                append(playlist.name)
+                                append("（${playlist.songCount} 首")
+                                if (already) append("，已包含")
+                                append("）")
+                            },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it.take(80) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("新建歌单并加入这首歌") },
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = { onCreate(newName) }, enabled = !busy && newName.isNotBlank()) {
+                    Text(if (busy) "正在写入…" else "新建并加入")
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+    )
 }
 
 @Composable
@@ -261,6 +333,7 @@ private fun PcTrackRow(
     onClick: () -> Unit,
     onDownload: () -> Unit,
     onToggleStar: () -> Unit,
+    onChoosePlaylist: () -> Unit,
 ) {
     Surface(
         onClick = onClick,
@@ -308,18 +381,23 @@ private fun PcTrackRow(
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(formatPcDuration(track.durationMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(
-                    onClick = onDownload,
-                    enabled = !downloading && track.offlinePath.isNullOrBlank(),
-                ) {
-                    Text(
-                        when {
-                            !track.offlinePath.isNullOrBlank() -> "已离线"
-                            downloading -> "下载中…"
-                            else -> "下载"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                    )
+                Row {
+                    TextButton(onClick = onChoosePlaylist) {
+                        Text("歌单", style = MaterialTheme.typography.labelSmall)
+                    }
+                    TextButton(
+                        onClick = onDownload,
+                        enabled = !downloading && track.offlinePath.isNullOrBlank(),
+                    ) {
+                        Text(
+                            when {
+                                !track.offlinePath.isNullOrBlank() -> "已离线"
+                                downloading -> "下载中…"
+                                else -> "下载"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
                 }
             }
         }

@@ -259,6 +259,18 @@ class SubsonicClient(config: PcServerConfig) {
         return result
     }
 
+    fun addSongToPlaylist(playlistId: String, songId: String) {
+        requestJson("updatePlaylist.view", mapOf("playlistId" to playlistId, "songIdToAdd" to songId))
+    }
+
+    fun removeSongFromPlaylist(playlistId: String, songId: String) {
+        requestJson("updatePlaylist.view", mapOf("playlistId" to playlistId, "songIdToRemove" to songId))
+    }
+
+    fun createPlaylist(name: String, firstSongId: String) {
+        requestJson("createPlaylist.view", mapOf("name" to name, "songId" to firstSongId))
+    }
+
     fun streamUrl(songId: String, maxBitRate: Int = 0): String = endpoint(
         "stream.view",
         buildMap {
@@ -289,6 +301,18 @@ object PcSync {
 
     fun fetchPlaylists(config: PcServerConfig): List<PcPlaylist> =
         SubsonicClient(config).fetchPlaylists()
+
+    fun addSongToPlaylist(config: PcServerConfig, playlistId: String, songId: String): List<PcPlaylist> {
+        val client = SubsonicClient(config)
+        client.addSongToPlaylist(playlistId, songId)
+        return client.fetchPlaylists()
+    }
+
+    fun createPlaylistWithSong(config: PcServerConfig, name: String, songId: String): List<PcPlaylist> {
+        val client = SubsonicClient(config)
+        client.createPlaylist(name, songId)
+        return client.fetchPlaylists()
+    }
 
     fun streamUrl(context: Context, songId: String): String? {
         val config = PcPreferences.read(context) ?: return null
