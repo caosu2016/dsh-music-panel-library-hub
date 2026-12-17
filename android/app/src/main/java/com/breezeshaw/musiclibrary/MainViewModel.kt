@@ -7,6 +7,11 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import com.breezeshaw.musiclibrary.data.PcPreferences
+import com.breezeshaw.musiclibrary.data.PcSync
+import com.breezeshaw.musiclibrary.data.PcSyncWorker
+import com.breezeshaw.musiclibrary.data.PcTrack
+import com.breezeshaw.musiclibrary.data.normalizePcServer
 import com.breezeshaw.musiclibrary.data.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,10 +23,24 @@ import kotlinx.coroutines.withContext
 
 data class LibraryUiState(
     val tracks: List<Track> = emptyList(),
+    val pcTracks: List<PcTrack> = emptyList(),
+    val pcServer: String = "",
+    val pcConfigured: Boolean = false,
+    val pcBusy: Boolean = false,
+    val pcError: String? = null,
+    val pcMessage: String? = null,
+    val pcLastSync: Long = 0L,
     val isScanning: Boolean = false,
     val error: String? = null,
-    val nowPlaying: Track? = null,
+    val nowPlaying: PlaybackItem? = null,
     val isPlaying: Boolean = false,
+)
+
+data class PlaybackItem(
+    val key: String,
+    val title: String,
+    val artist: String,
+    val uri: String,
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -29,11 +48,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
     private var player: ExoPlayer? = null
+    private val app = application
 
     init {
         viewModelScope.launch {
             val cached = withContext(Dispatchers.IO) { repository.cachedTracks() }
-            _uiState.update { it.copy(tracks = cached) }
+            val cachedPc = withContext(Dispatchers.IO) { repository.cachedRemoteTracks() }
+            val config = PcPreferences.read(app)
+            _uiState.update {
+                it.copy(
+                    tracks = cached,
+                    pcTracks = cachedPc,
+                    pcServer = config?.server.orEmpty(),
+                    pcConfigured = config != null,
+                    pcLastSync = PcPreferences.lastSync(app),
+                )
+            }
         }
     }
 
@@ -53,24 +83,105 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun play(track: Track) {
-        val active = player ?: ExoPlayer.Builder(getApplication()).build().also { created ->
-            created.addListener(object : Player.Listener {
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    _uiState.update { it.copy(isPlaying = isPlaying) }
-                }
-
-                override fun onPlayerError(error: PlaybackException) {
-                    _uiState.update {
-                        it.copy(isPlaying = false, error = "播放“${it.nowPlaying?.title ?: "未知歌曲"}”失败：${error.message ?: error.errorCodeName}")
-                    }
-                }
-            })
-            player = created
-        }
-        _uiState.update { it.copy(nowPlaying = track, isPlaying = false, error = null) }
+        val active = player ?: createPlayer()
+        val item = PlaybackItem("local:${track.mediaId}", track.title, track.artist, track.uri)
+        _uiState.update { it.copy(nowPlaying = item, isPlaying = false, error = null) }
         active.setMediaItem(MediaItem.fromUri(track.uri))
         active.prepare()
         active.play()
+    }
+
+    fun playPc(track: PcTrack) {
+        val url = PcSync.streamUrl(app, track.id) ?: return
+        val active = player ?: createPlayer()
+        val item = PlaybackItem("pc:${track.id}", track.title, track.artist, url)
+        _uiState.update { it.copy(nowPlaying = item, isPlaying = false, error = null) }
+        active.setMediaItem(MediaItem.fromUri(url))
+        active.prepare()
+        active.play()
+    }
+
+    private fun createPlayer(): ExoPlayer {
+        val created = ExoPlayer.Builder(getApplication()).build()
+        created.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                _uiState.update { it.copy(isPlaying = isPlaying) }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                _uiState.update {
+                    it.copy(
+                        isPlaying = false,
+                        error = "播放“${it.nowPlaying?.title ?: "未知歌曲"}”失败：${error.message ?: error.errorCodeName}",
+                    )
+                }
+            }
+        })
+        player = created
+        return created
+    }
+
+    fun connectPc(serverInput: String, usernameInput: String, password: String) {
+        if (_uiState.value.pcBusy) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(pcBusy = true, pcError = null, pcMessage = "正在连接 PC 主库…") }
+            try {
+                val config = com.breezeshaw.musiclibrary.data.PcServerConfig(
+                    server = normalizePcServer(serverInput),
+                    username = usernameInput.trim().ifEmpty { throw IllegalArgumentException("请填写用户名") },
+                    password = password.ifEmpty { throw IllegalArgumentException("请填写密码") },
+                )
+                val info = withContext(Dispatchers.IO) { PcSync.test(config) }
+                PcPreferences.save(app, config)
+                val tracks = withContext(Dispatchers.IO) { PcSync.sync(app, config) }
+                PcSyncWorker.schedule(app)
+                _uiState.update {
+                    it.copy(
+                        pcTracks = tracks,
+                        pcServer = config.server,
+                        pcConfigured = true,
+                        pcBusy = false,
+                        pcError = null,
+                        pcMessage = "已连接 ${info.type.ifEmpty { "PC 主库" }}${if (info.serverVersion.isNotEmpty()) " ${info.serverVersion}" else ""}，已同步 ${tracks.size} 首",
+                        pcLastSync = PcPreferences.lastSync(app),
+                    )
+                }
+            } catch (error: Exception) {
+                _uiState.update {
+                    it.copy(pcBusy = false, pcMessage = null, pcError = error.message ?: "连接 PC 主库失败")
+                }
+            }
+        }
+    }
+
+    fun syncPc() {
+        if (_uiState.value.pcBusy) return
+        val config = PcPreferences.read(app) ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(pcBusy = true, pcError = null, pcMessage = "正在同步 PC 主库…") }
+            try {
+                val tracks = withContext(Dispatchers.IO) { PcSync.sync(app, config) }
+                _uiState.update {
+                    it.copy(
+                        pcTracks = tracks,
+                        pcBusy = false,
+                        pcError = null,
+                        pcMessage = "已同步 ${tracks.size} 首；仅使用非计费 Wi‑Fi，每 12 小时后台检查一次",
+                        pcLastSync = PcPreferences.lastSync(app),
+                    )
+                }
+            } catch (error: Exception) {
+                _uiState.update { it.copy(pcBusy = false, pcMessage = null, pcError = error.message ?: "同步 PC 主库失败") }
+            }
+        }
+    }
+
+    fun disconnectPc() {
+        PcPreferences.clear(app)
+        PcSyncWorker.cancel(app)
+        _uiState.update {
+            it.copy(pcConfigured = false, pcServer = "", pcTracks = emptyList(), pcError = null, pcMessage = "已断开 PC 主库；本机音乐库不受影响。", pcLastSync = 0)
+        }
     }
 
     fun togglePlayback() {
@@ -89,4 +200,3 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
     }
 }
-

@@ -7,6 +7,7 @@ class LibraryRepository(context: Context) {
     private val database = LibraryDatabase(context)
 
     fun cachedTracks(): List<Track> = database.readAll()
+    fun cachedRemoteTracks(): List<PcTrack> = database.readRemoteTracks()
 
     fun refresh(): List<Track> {
         val tracks = scanner.scan()
@@ -14,4 +15,3 @@ class LibraryRepository(context: Context) {
         return database.readAll()
     }
 }
-

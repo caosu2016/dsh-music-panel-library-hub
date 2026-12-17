@@ -10,7 +10,7 @@ import android.database.sqlite.SQLiteOpenHelper
  * account: losing access to QQ Music or NetEase must never remove a track entry
  * from the user's own library.
  */
-class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, "breeze_music.db", null, 1) {
+class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, "breeze_music.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -32,10 +32,37 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, "breeze_musi
         )
         db.execSQL("CREATE INDEX tracks_title_idx ON tracks(title COLLATE NOCASE)")
         db.execSQL("CREATE INDEX tracks_artist_idx ON tracks(artist COLLATE NOCASE)")
+        createRemoteTracks(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // First schema; migrations will be added when the model is versioned.
+        if (oldVersion < 2) createRemoteTracks(db)
+    }
+
+    private fun createRemoteTracks(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS remote_tracks (
+                remote_id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                artist TEXT NOT NULL,
+                album TEXT NOT NULL,
+                album_id TEXT NOT NULL,
+                artist_id TEXT NOT NULL,
+                duration_ms INTEGER NOT NULL,
+                track_number INTEGER NOT NULL,
+                year INTEGER NOT NULL,
+                suffix TEXT NOT NULL,
+                content_type TEXT NOT NULL,
+                size_bytes INTEGER NOT NULL,
+                bit_rate INTEGER NOT NULL,
+                path TEXT NOT NULL,
+                starred INTEGER NOT NULL,
+                cover_art TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS remote_tracks_title_idx ON remote_tracks(title COLLATE NOCASE)")
     }
 
     fun replaceAll(tracks: List<Track>) {
@@ -96,5 +123,72 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, "breeze_musi
         }
         return tracks
     }
-}
 
+    fun replaceRemoteTracks(tracks: List<PcTrack>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("remote_tracks", null, null)
+            val values = ContentValues(16)
+            for (track in tracks) {
+                values.clear()
+                values.put("remote_id", track.id)
+                values.put("title", track.title)
+                values.put("artist", track.artist)
+                values.put("album", track.album)
+                values.put("album_id", track.albumId)
+                values.put("artist_id", track.artistId)
+                values.put("duration_ms", track.durationMs)
+                values.put("track_number", track.trackNumber)
+                values.put("year", track.year)
+                values.put("suffix", track.suffix)
+                values.put("content_type", track.contentType)
+                values.put("size_bytes", track.sizeBytes)
+                values.put("bit_rate", track.bitRate)
+                values.put("path", track.path)
+                values.put("starred", if (track.starred) 1 else 0)
+                values.put("cover_art", track.coverArt)
+                db.insertWithOnConflict("remote_tracks", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun readRemoteTracks(): List<PcTrack> {
+        val tracks = ArrayList<PcTrack>()
+        readableDatabase.rawQuery(
+            """
+            SELECT remote_id, title, artist, album, album_id, artist_id, duration_ms,
+                   track_number, year, suffix, content_type, size_bytes, bit_rate,
+                   path, starred, cover_art
+            FROM remote_tracks
+            ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE, track_number, title COLLATE NOCASE
+            """.trimIndent(),
+            null,
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                tracks += PcTrack(
+                    id = cursor.getString(0),
+                    title = cursor.getString(1),
+                    artist = cursor.getString(2),
+                    album = cursor.getString(3),
+                    albumId = cursor.getString(4),
+                    artistId = cursor.getString(5),
+                    durationMs = cursor.getLong(6),
+                    trackNumber = cursor.getInt(7),
+                    year = cursor.getInt(8),
+                    suffix = cursor.getString(9),
+                    contentType = cursor.getString(10),
+                    sizeBytes = cursor.getLong(11),
+                    bitRate = cursor.getInt(12),
+                    path = cursor.getString(13),
+                    starred = cursor.getInt(14) != 0,
+                    coverArt = cursor.getString(15),
+                )
+            }
+        }
+        return tracks
+    }
+}

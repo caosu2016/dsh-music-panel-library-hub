@@ -1,0 +1,272 @@
+package com.breezeshaw.musiclibrary.data
+
+import android.content.Context
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+
+data class PcTrack(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val albumId: String,
+    val artistId: String,
+    val durationMs: Long,
+    val trackNumber: Int,
+    val year: Int,
+    val suffix: String,
+    val contentType: String,
+    val sizeBytes: Long,
+    val bitRate: Int,
+    val path: String,
+    val starred: Boolean,
+    val coverArt: String,
+)
+
+data class PcServerConfig(
+    val server: String,
+    val username: String,
+    val password: String,
+)
+
+data class PcServerInfo(
+    val type: String,
+    val serverVersion: String,
+)
+
+class PcSyncException(message: String) : Exception(message)
+
+object PcPreferences {
+    private const val FILE = "pc_library"
+    private const val KEY_SERVER = "server"
+    private const val KEY_USER = "username"
+    private const val KEY_PASSWORD = "password"
+    private const val KEY_LAST_SYNC = "last_sync"
+    private const val KEY_LAST_COUNT = "last_count"
+
+    fun read(context: Context): PcServerConfig? {
+        val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        val server = prefs.getString(KEY_SERVER, "").orEmpty()
+        val username = prefs.getString(KEY_USER, "").orEmpty()
+        val password = prefs.getString(KEY_PASSWORD, "").orEmpty()
+        if (server.isEmpty() || username.isEmpty() || password.isEmpty()) return null
+        return PcServerConfig(server, username, password)
+    }
+
+    fun save(context: Context, config: PcServerConfig) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putString(KEY_SERVER, config.server)
+            .putString(KEY_USER, config.username)
+            .putString(KEY_PASSWORD, config.password)
+            .apply()
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().clear().apply()
+    }
+
+    fun lastSync(context: Context): Long =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getLong(KEY_LAST_SYNC, 0L)
+
+    fun lastCount(context: Context): Int =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getInt(KEY_LAST_COUNT, 0)
+
+    fun markSynced(context: Context, tracks: Int, at: Long = System.currentTimeMillis()) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putLong(KEY_LAST_SYNC, at)
+            .putInt(KEY_LAST_COUNT, tracks)
+            .apply()
+    }
+}
+
+fun normalizePcServer(value: String): String {
+    val trimmed = value.trim().trimEnd('/')
+    if (trimmed.isEmpty()) throw PcSyncException("请填写 PC 主库地址")
+    val withScheme = if (trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)) trimmed else "http://$trimmed"
+    val url = try { URL(withScheme) } catch (error: Exception) { throw PcSyncException("PC 主库地址无效") }
+    if (url.protocol != "http" && url.protocol != "https") throw PcSyncException("只支持 http 或 https 地址")
+    if (url.host.isNullOrBlank()) throw PcSyncException("PC 主库地址无效")
+    return withScheme.trimEnd('/')
+}
+
+private fun md5Hex(text: String): String {
+    val bytes = MessageDigest.getInstance("MD5").digest(text.toByteArray(Charsets.UTF_8))
+    return bytes.joinToString("") { "%02x".format(it) }
+}
+
+/** Minimal Subsonic/Navidrome client. Passwords are never put in a URL. */
+class SubsonicClient(config: PcServerConfig) {
+    private val server = normalizePcServer(config.server)
+    private val username = config.username
+    private val salt = "breeze" + System.currentTimeMillis().toString(16)
+    private val token = md5Hex(config.password + salt)
+
+    fun endpoint(view: String, parameters: Map<String, String> = emptyMap()): String {
+        val query = ArrayList<String>()
+        query += "u=${enc(username)}"
+        query += "t=$token"
+        query += "s=${enc(salt)}"
+        query += "v=1.16.1"
+        query += "c=BreezeMusic"
+        query += "f=json"
+        for ((key, value) in parameters) query += "${enc(key)}=${enc(value)}"
+        return "$server/rest/$view?${query.joinToString("&")}"
+    }
+
+    private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    private fun requestJson(view: String, parameters: Map<String, String> = emptyMap()): JSONObject {
+        val address = endpoint(view, parameters)
+        val connection = URL(address).openConnection() as HttpURLConnection
+        connection.connectTimeout = 8_000
+        connection.readTimeout = 25_000
+        connection.requestMethod = "GET"
+        connection.setRequestProperty("Accept", "application/json")
+        connection.setRequestProperty("User-Agent", "BreezeMusic/0.1")
+        try {
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (status !in 200..299) throw PcSyncException("服务器返回 HTTP $status")
+            val root = try { JSONObject(text) } catch (error: Exception) { throw PcSyncException("服务器没有返回有效的 Subsonic JSON") }
+            val response = root.optJSONObject("subsonic-response") ?: throw PcSyncException("不是 Subsonic/Navidrome 服务响应")
+            if (response.optString("status") != "ok") {
+                val message = response.optJSONObject("error")?.optString("message").orEmpty()
+                throw PcSyncException(message.ifEmpty { "PC 主库拒绝了登录，请检查用户名和密码" })
+            }
+            return response
+        } catch (error: PcSyncException) {
+            throw error
+        } catch (error: Exception) {
+            throw PcSyncException("连接 PC 主库失败：${error.message ?: "请检查是否连接同一 Wi‑Fi、地址和端口是否正确"}")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    fun ping(): PcServerInfo {
+        val response = requestJson("ping.view")
+        return PcServerInfo(
+            type = response.optString("type", "navidrome"),
+            serverVersion = response.optString("serverVersion", ""),
+        )
+    }
+
+    /** Subsonic search3 with an empty query enumerates the whole indexed library in pages. */
+    fun fetchAllSongs(pageSize: Int = 500): List<PcTrack> {
+        val tracks = ArrayList<PcTrack>()
+        var offset = 0
+        while (true) {
+            val response = requestJson(
+                "search3.view",
+                mapOf(
+                    "query" to "",
+                    "songCount" to pageSize.toString(),
+                    "songOffset" to offset.toString(),
+                    "albumCount" to "0",
+                    "artistCount" to "0",
+                ),
+            )
+            val songs = response.optJSONObject("searchResult3")?.optJSONArray("song")
+            if (songs == null) break
+            for (index in 0 until songs.length()) {
+                val song = songs.optJSONObject(index) ?: continue
+                tracks += PcTrack(
+                    id = song.optString("id"),
+                    title = song.optString("title").ifBlank { "未知歌曲" },
+                    artist = song.optString("artist").ifBlank { "未知歌手" },
+                    album = song.optString("album").ifBlank { "未知专辑" },
+                    albumId = song.optString("albumId"),
+                    artistId = song.optString("artistId"),
+                    durationMs = song.optLong("duration") * 1000L,
+                    trackNumber = song.optInt("track"),
+                    year = song.optInt("year"),
+                    suffix = song.optString("suffix"),
+                    contentType = song.optString("contentType"),
+                    sizeBytes = song.optLong("size"),
+                    bitRate = song.optInt("bitRate"),
+                    path = song.optString("path"),
+                    starred = !song.isNull("starred") && song.optBoolean("starred"),
+                    coverArt = song.optString("coverArt"),
+                )
+            }
+            if (songs.length() < pageSize) break
+            offset += songs.length()
+            if (offset > 200_000) break
+        }
+        return tracks
+    }
+
+    fun streamUrl(songId: String, maxBitRate: Int = 0): String = endpoint(
+        "stream.view",
+        buildMap {
+            put("id", songId)
+            if (maxBitRate > 0) put("maxBitRate", maxBitRate.toString())
+        },
+    )
+}
+
+object PcSync {
+    fun test(config: PcServerConfig): PcServerInfo = SubsonicClient(config).ping()
+
+    fun sync(context: Context, config: PcServerConfig): List<PcTrack> {
+        val client = SubsonicClient(config)
+        client.ping()
+        val tracks = client.fetchAllSongs()
+        LibraryDatabase(context.applicationContext).replaceRemoteTracks(tracks)
+        PcPreferences.markSynced(context.applicationContext, tracks.size)
+        return tracks
+    }
+
+    fun streamUrl(context: Context, songId: String): String? {
+        val config = PcPreferences.read(context) ?: return null
+        return SubsonicClient(config).streamUrl(songId)
+    }
+}
+
+class PcSyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val config = PcPreferences.read(applicationContext) ?: return@withContext Result.success()
+        try {
+            val tracks = PcSync.sync(applicationContext, config)
+            Result.success(androidx.work.workDataOf("tracks" to tracks.size))
+        } catch (error: Exception) {
+            if (runAttemptCount < 3) Result.retry() else Result.failure()
+        }
+    }
+
+    companion object {
+        const val UNIQUE_NAME = "pc_library_periodic_sync"
+
+        fun schedule(context: Context) {
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.UNMETERED)
+                .build()
+            val request = PeriodicWorkRequestBuilder<PcSyncWorker>(12, TimeUnit.HOURS, 1, TimeUnit.HOURS)
+                .setConstraints(constraints)
+                .build()
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                UNIQUE_NAME,
+                ExistingPeriodicWorkPolicy.UPDATE,
+                request,
+            )
+        }
+
+        fun cancel(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_NAME)
+        }
+    }
+}

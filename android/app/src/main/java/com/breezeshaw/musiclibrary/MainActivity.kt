@@ -35,12 +35,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,6 +61,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.breezeshaw.musiclibrary.data.LibraryStats
+import com.breezeshaw.musiclibrary.data.PcTrack
 import com.breezeshaw.musiclibrary.data.Track
 import com.breezeshaw.musiclibrary.data.stats
 import com.breezeshaw.musiclibrary.ui.theme.BreezeMusicTheme
@@ -94,6 +98,10 @@ class MainActivity : ComponentActivity() {
                     onRequestPermission = { permissionLauncher.launch(permission) },
                     onRefresh = viewModel::refresh,
                     onPlay = viewModel::play,
+                    onPlayPc = viewModel::playPc,
+                    onConnectPc = viewModel::connectPc,
+                    onSyncPc = viewModel::syncPc,
+                    onDisconnectPc = viewModel::disconnectPc,
                     onTogglePlayback = viewModel::togglePlayback,
                 )
             }
@@ -109,10 +117,15 @@ private fun LibraryScreen(
     onRequestPermission: () -> Unit,
     onRefresh: () -> Unit,
     onPlay: (Track) -> Unit,
+    onPlayPc: (PcTrack) -> Unit,
+    onConnectPc: (String, String, String) -> Unit,
+    onSyncPc: () -> Unit,
+    onDisconnectPc: () -> Unit,
     onTogglePlayback: () -> Unit,
 ) {
     val stats = remember(state.tracks) { state.tracks.stats() }
     var query by rememberSaveable { mutableStateOf("") }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val filtered = remember(state.tracks, query) {
         val needle = query.trim()
         if (needle.isEmpty()) state.tracks else state.tracks.filter {
@@ -132,8 +145,14 @@ private fun LibraryScreen(
                     }
                 },
                 actions = {
-                    TextButton(onClick = onRefresh, enabled = hasPermission && !state.isScanning) {
-                        Text(if (state.isScanning) "扫描中…" else "重新扫描")
+                    if (selectedTab == 0) {
+                        TextButton(onClick = onRefresh, enabled = hasPermission && !state.isScanning) {
+                            Text(if (state.isScanning) "扫描中…" else "重新扫描")
+                        }
+                    } else if (state.pcConfigured) {
+                        TextButton(onClick = onSyncPc, enabled = !state.pcBusy) {
+                            Text(if (state.pcBusy) "同步中…" else "立即同步")
+                        }
                     }
                 },
             )
@@ -150,6 +169,20 @@ private fun LibraryScreen(
                 .padding(innerPadding)
                 .background(MaterialTheme.colorScheme.surface),
         ) {
+            TabRow(selectedTabIndex = selectedTab) {
+                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("本机曲库") })
+                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("PC 主库") })
+            }
+            if (selectedTab == 1) {
+                PcLibraryTab(
+                    state = state,
+                    onPlayPc = onPlayPc,
+                    onConnectPc = onConnectPc,
+                    onSyncPc = onSyncPc,
+                    onDisconnectPc = onDisconnectPc,
+                )
+                return@Column
+            }
             if (!hasPermission) {
                 PermissionPrompt(onRequestPermission)
                 return@Column
@@ -202,7 +235,7 @@ private fun LibraryScreen(
                     items(filtered, key = { it.mediaId }) { track ->
                         TrackRow(
                             track = track,
-                            selected = state.nowPlaying?.mediaId == track.mediaId,
+                            selected = state.nowPlaying?.key == "local:${track.mediaId}",
                             onClick = { onPlay(track) },
                         )
                     }
@@ -286,7 +319,7 @@ private fun TrackRow(track: Track, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun NowPlayingBar(track: Track, isPlaying: Boolean, onToggle: () -> Unit) {
+private fun NowPlayingBar(track: PlaybackItem, isPlaying: Boolean, onToggle: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         tonalElevation = 6.dp,
