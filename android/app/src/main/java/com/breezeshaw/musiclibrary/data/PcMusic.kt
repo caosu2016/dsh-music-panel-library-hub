@@ -214,6 +214,9 @@ class SubsonicClient(config: PcServerConfig) {
         "stream.view",
         buildMap {
             put("id", songId)
+            // The phone's ExoPlayer supports FLAC/MP3 directly. Asking for the
+            // original bytes also works before FFmpeg is installed on the hub.
+            put("format", "raw")
             if (maxBitRate > 0) put("maxBitRate", maxBitRate.toString())
         },
     )
