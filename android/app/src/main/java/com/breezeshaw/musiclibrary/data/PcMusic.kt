@@ -1,6 +1,7 @@
 package com.breezeshaw.musiclibrary.data
 
 import android.content.Context
+import android.net.Uri
 import android.os.Environment
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -109,6 +110,11 @@ fun normalizePcServer(value: String): String {
 
 private fun md5Hex(text: String): String {
     val bytes = MessageDigest.getInstance("MD5").digest(text.toByteArray(Charsets.UTF_8))
+    return bytes.joinToString("") { "%02x".format(it) }
+}
+
+private fun sha256Hex(text: String): String {
+    val bytes = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
     return bytes.joinToString("") { "%02x".format(it) }
 }
 
@@ -305,6 +311,59 @@ object PcSync {
         } catch (error: Exception) {
             part.delete()
             throw PcSyncException("下载“${track.title}”失败：${error.message ?: "网络中断"}")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun audioExtension(mimeType: String): String = when (mimeType.lowercase()) {
+        "audio/mpeg", "audio/mp3" -> "mp3"
+        "audio/flac", "audio/x-flac" -> "flac"
+        "audio/mp4", "audio/x-m4a", "audio/m4a" -> "m4a"
+        "audio/aac" -> "aac"
+        "audio/wav", "audio/x-wav", "audio/wave" -> "wav"
+        "audio/ogg" -> "ogg"
+        "audio/opus" -> "opus"
+        "audio/webm" -> "webm"
+        else -> "mp3"
+    }
+
+    /**
+     * Send a phone-created audio file to the hub's authenticated upload inbox.
+     * The companion service places it in the Navidrome library folder and waits
+     * for the scan, so an immediate PcSync.sync sees the new track.
+     */
+    fun upload(context: Context, config: PcServerConfig, track: Track): Boolean {
+        val base = URL(normalizePcServer(config.server))
+        val upload = URL("${base.protocol}://${base.host}:4534/upload?name=" + URLEncoder.encode("${track.title}.${audioExtension(track.mimeType)}", "UTF-8"))
+        val token = sha256Hex(config.password + "breeze-upload-v1")
+        val connection = upload.openConnection() as HttpURLConnection
+        connection.connectTimeout = 10_000
+        connection.readTimeout = 90_000
+        connection.requestMethod = "POST"
+        connection.doOutput = true
+        connection.setChunkedStreamingMode(131_072)
+        connection.setRequestProperty("x-breeze-upload", token)
+        connection.setRequestProperty("Content-Type", track.mimeType.ifBlank { "application/octet-stream" })
+        try {
+            connection.outputStream.buffered().use { output ->
+                val input = context.contentResolver.openInputStream(Uri.parse(track.uri))
+                    ?: throw PcSyncException("无法读取本机音频“${track.title}”")
+                input.use { source -> source.copyTo(output, 131_072) }
+            }
+            val status = connection.responseCode
+            val text = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val json = try { JSONObject(text) } catch (error: Exception) { JSONObject() }
+            if (status == 401) throw PcSyncException("PC 上传服务拒绝凭据；请确认 PC 端上传服务使用同一个管理员密码配置")
+            if (status !in 200..299 || !json.optBoolean("ok")) {
+                throw PcSyncException("上传“${track.title}”失败：${json.optString("error").ifEmpty { "PC 上传服务返回 HTTP $status" }}")
+            }
+            return json.optBoolean("scanCompleted")
+        } catch (error: PcSyncException) {
+            throw error
+        } catch (error: Exception) {
+            throw PcSyncException("上传“${track.title}”失败：${error.message ?: "请确认 PC 在线、处于同一 Wi‑Fi 且上传端口 4534 已放行"}")
         } finally {
             connection.disconnect()
         }

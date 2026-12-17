@@ -16,7 +16,7 @@
 - PC 主库后端已落地：`D:\AndroidDev\navidrome\navidrome.exe`（v0.65.0）监听 `0.0.0.0:4533`，音乐目录 `D:\MusicLibrary`，数据目录 `D:\MusicLibraryData`。当前已复制 2 首可播放的测试音频；`ping`、`search3`、`stream`（含范围请求）均已验证。
 - DSH 的 Navidrome 连接已配置，账号 `admin`，启用完整曲库与保存密码选项；安装 ffmpeg 后，DSH 已能经 Navidrome 播放 `wukong.flac`，播放位置正常推进。
 - 手机访问 PC 使用 `http://192.168.1.4:4533`。需要 Windows 防火墙允许 TCP 4533 入站；当前 WLAN 被 Windows 标记为“公用”，本会话无管理员权限，未能修改防火墙规则。
-- 安卓端已到 **0.4.0 调试版**：
+- 安卓端已到 **0.5.0 调试版**：
   - 本机曲库扫描、搜索、SQLite 缓存和基础播放。
   - 增加「PC 主库」页，可按 Subsonic/Navidrome 地址、用户名、密码连接。
   - 「立即同步」读取 PC 主库的全部歌曲资料并缓存为数据库；PC 歌曲可在手机端点击播放。
@@ -25,7 +25,15 @@
   - 0.3.0 增加离线下载：PC 曲目可逐首下载或“下载全部”，文件保存到应用专属外部目录 `.../files/Music/offline`，使用 `.part` 临时文件、成功后重命名并核对字节数；已离线文件优先从本机播放。
   - 0.3.0 下载只验证了 Navidrome `download.view` 返回完整 `wukong.flac`（11,126,336 字节），尚未在安卓真机执行下载流程。
   - 0.4.0 增加 PC 主库收藏：每首 PC 曲目可点星标/取消，调用 Subsonic `star.view`/`unstar.view` 写入 Navidrome 服务端，再用 `search3` 返回的 `starred` 时间戳在重装/换机后恢复。
-  - 注意：手机音频上传和歌单双向同步尚未实现；手机本地新增的音乐目前只在本机。
+  - 0.5.0 增加手机音频上传 PC：本机曲目旁点“上传到 PC”，向伴生上传服务 `:4534/upload` 发送音频；服务验证手机从主库密码派生的 SHA‑256 凭据，将文件原子写入 `D:\MusicLibrary\Inbox`，等待 Navidrome 扫描结束后返回，手机随即刷新 PC 主库。
+  - 注意：歌单双向同步尚未实现；上传功能已通过桌面 HTTP 端到端模拟，但尚未在安卓真机执行。
+
+## PC 伴生上传服务
+
+- 脚本：[upload-server.mjs](pc/upload-server.mjs)，配置位于 `D:\AndroidDev\music-hub\upload-config.json`（不进 Git，仅含凭据哈希）。
+- 端口 `4534`，健康检查 `GET /health`，上传 `POST /upload?name=文件名`，请求头 `x-breeze-upload` 为 `sha256(管理员密码 + "breeze-upload-v1")` 的十六进制值。
+- 仅接受白名单音频扩展名并限制 500 MB；文件先写 `.part`，完成后重命名到 `D:\MusicLibrary\Inbox`，随后调用 Navidrome `startScan` 并等待扫描完成。
+- 已做端到端验证：上传测试 MP3 后曲库 2→3，测试文件删除并重新扫描后恢复 2 首，Inbox 清零。
 
 ## 已确定的边界
 

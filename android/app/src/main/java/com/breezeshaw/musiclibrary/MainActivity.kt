@@ -105,6 +105,7 @@ class MainActivity : ComponentActivity() {
                     onDownloadPc = viewModel::downloadPc,
                     onDownloadRemainingPc = viewModel::downloadRemainingPc,
                     onTogglePcStar = viewModel::togglePcStar,
+                    onUploadLocal = viewModel::uploadLocal,
                     onTogglePlayback = viewModel::togglePlayback,
                 )
             }
@@ -127,6 +128,7 @@ private fun LibraryScreen(
     onDownloadPc: (PcTrack) -> Unit,
     onDownloadRemainingPc: () -> Unit,
     onTogglePcStar: (PcTrack) -> Unit,
+    onUploadLocal: (Track) -> Unit,
     onTogglePlayback: () -> Unit,
 ) {
     val stats = remember(state.tracks) { state.tracks.stats() }
@@ -224,6 +226,22 @@ private fun LibraryScreen(
                     )
                 }
             }
+            state.localMessage?.let { message ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                ) {
+                    Text(
+                        message,
+                        modifier = Modifier.padding(12.dp),
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
             when {
                 state.tracks.isEmpty() && state.isScanning -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -245,7 +263,9 @@ private fun LibraryScreen(
                         TrackRow(
                             track = track,
                             selected = state.nowPlaying?.key == "local:${track.mediaId}",
+                            uploading = state.uploadingLocal.contains(track.mediaId),
                             onClick = { onPlay(track) },
+                            onUpload = { onUploadLocal(track) },
                         )
                     }
                 }
@@ -284,7 +304,13 @@ private fun StatCard(label: String, value: String, modifier: Modifier = Modifier
 }
 
 @Composable
-private fun TrackRow(track: Track, selected: Boolean, onClick: () -> Unit) {
+private fun TrackRow(
+    track: Track,
+    selected: Boolean,
+    uploading: Boolean,
+    onClick: () -> Unit,
+    onUpload: () -> Unit,
+) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
@@ -322,7 +348,12 @@ private fun TrackRow(track: Track, selected: Boolean, onClick: () -> Unit) {
                 )
             }
             Spacer(Modifier.width(8.dp))
-            Text(formatDuration(track.durationMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(horizontalAlignment = Alignment.End) {
+                Text(formatDuration(track.durationMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = onUpload, enabled = !uploading) {
+                    Text(if (uploading) "上传中…" else "上传到 PC", style = MaterialTheme.typography.labelSmall)
+                }
+            }
         }
     }
 }

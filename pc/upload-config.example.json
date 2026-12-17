@@ -1,0 +1,10 @@
+{
+  "host": "0.0.0.0",
+  "port": 4534,
+  "inbox": "D:\\MusicLibrary\\Inbox",
+  "maxBytes": 524288000,
+  "tokenHash": "sha256-hex of the 64-char upload token; token = sha256(password + breeze-upload-v1)",
+  "navidromeUrl": "http://127.0.0.1:4533",
+  "navidromeUsername": "admin",
+  "navidromePassword": "replace-me"
+}

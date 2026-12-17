@@ -35,6 +35,8 @@ data class LibraryUiState(
     val pcDownloading: Set<String> = emptySet(),
     val pcBulkRunning: Boolean = false,
     val pcStarUpdating: Set<String> = emptySet(),
+    val uploadingLocal: Set<Long> = emptySet(),
+    val localMessage: String? = null,
     val isScanning: Boolean = false,
     val error: String? = null,
     val nowPlaying: PlaybackItem? = null,
@@ -183,6 +185,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (error: Exception) {
                 _uiState.update {
                     it.copy(pcStarUpdating = it.pcStarUpdating - track.id, pcError = error.message ?: "更新收藏状态失败")
+                }
+            }
+        }
+    }
+
+    fun uploadLocal(track: Track) {
+        val config = PcPreferences.read(app)
+        if (config == null) {
+            _uiState.update { it.copy(localMessage = null, error = "请先到“PC 主库”页连接并登录 PC 主库，再上传本机歌曲。") }
+            return
+        }
+        if (_uiState.value.uploadingLocal.contains(track.mediaId)) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(uploadingLocal = it.uploadingLocal + track.mediaId, error = null, localMessage = "正在上传“${track.title}”到 PC 主库…") }
+            try {
+                val scanCompleted = withContext(Dispatchers.IO) { PcSync.upload(app, config, track) }
+                val remote = withContext(Dispatchers.IO) { PcSync.sync(app, config) }
+                _uiState.update {
+                    it.copy(
+                        uploadingLocal = it.uploadingLocal - track.mediaId,
+                        pcTracks = remote,
+                        pcLastSync = PcPreferences.lastSync(app),
+                        localMessage = if (scanCompleted) "“${track.title}”已上传到 PC 并完成扫描，可在 PC 主库看到。" else "“${track.title}”已上传到 PC；等待 PC 扫描完成后点“立即同步”。",
+                    )
+                }
+            } catch (error: Exception) {
+                _uiState.update {
+                    it.copy(uploadingLocal = it.uploadingLocal - track.mediaId, localMessage = null, error = error.message ?: "上传失败")
                 }
             }
         }
