@@ -16,6 +16,7 @@
 - PC 主库后端已落地：`D:\AndroidDev\navidrome\navidrome.exe`（v0.65.0）监听 `0.0.0.0:4533`，音乐目录 `D:\MusicLibrary`，数据目录 `D:\MusicLibraryData`。当前已复制 2 首可播放的测试音频；`ping`、`search3`、`stream`（含范围请求）均已验证。
 - DSH 的 Navidrome 连接已配置，账号 `admin`，启用完整曲库与保存密码选项；安装 ffmpeg 后，DSH 已能经 Navidrome 播放 `wukong.flac`，播放位置正常推进。
 - 手机访问 PC 使用 `http://192.168.1.4:4533`。需要 Windows 防火墙允许 TCP 4533 入站；当前 WLAN 被 Windows 标记为“公用”，本会话无管理员权限，未能修改防火墙规则。
+- Windows 当前用户启动文件夹已创建 `BreezeMusicHub.lnk`，登录时用隐藏 PowerShell 以 `-ExecutionPolicy Bypass` 运行 `pc/start-music-hub.ps1`。已模拟验证：停止 Navidrome 和上传服务后启动该快捷方式，4533 返回 200、4534 `/health` 正常。
 - 安卓端已到 **0.5.0 调试版**：
   - 本机曲库扫描、搜索、SQLite 缓存和基础播放。
   - 增加「PC 主库」页，可按 Subsonic/Navidrome 地址、用户名、密码连接。
