@@ -1,0 +1,20 @@
+# 换手机恢复操作
+
+PC 主库是长期数据源，手机是缓存与离线副本。以下步骤假设 PC 主库仍保留 `D:\MusicLibrary` 与 `D:\MusicLibraryData`。
+
+1. 在 PC 确认 Navidrome 正在监听 `4533`、上传服务在监听 `4534`；若刚重启电脑，登录用户的启动快捷方式会自动运行 `pc/start-music-hub.ps1`。
+2. 新手机与 PC 连接同一个非计费 Wi‑Fi，确认 PC 防火墙已允许 TCP 4533/4534 的局域网访问。
+3. 安装新版 APK，允许“读取音频”，在「PC 主库」填入 `http://<PC 局域网 IP>:4533`、主库用户名与密码，点连接并同步。
+4. 同步会恢复：PC 曲库目录、每首歌的收藏星标（Navidrome `starred`）、服务端歌单名称与内容。
+5. 点击「下载全部」只通过当前 Wi‑Fi 下载尚未离线的 PC 曲目，或逐首点“下载”。离线文件位于应用专属 `files/Music/offline`，删除 App 会清除。
+6. 歌曲在手机本机导入但尚未上传的，换机前必须在「本机曲库」逐首点“上传到 PC”；等待扫描完成并同步 PC 主库后，才会进入 PC 主库备份。
+
+## 已验证和未验证
+
+- 已验证：PC 端 Navidrome、收藏/歌单写接口、上传服务扫描、Windows 登录自启动。
+- 已编译但未在真机跑过：Android 0.7.0 的 MediaStore 扫描、ExoPlayer 播放、连接同步、离线下载、收藏、歌单与上传。
+- 未完成：手机端歌单改名/删除/移出歌曲、后台 MediaSessionService 播放、标签修改同步。
+
+## 主库备份
+
+`D:\MusicLibrary` 是音频原文件，`D:\MusicLibraryData` 是 Navidrome 的数据库与缓存。换电脑或重装时同时保留这两个目录；Navidrome 配置与上传服务配置分别在 `D:\AndroidDev\navidrome\navidrome.toml`、`D:\AndroidDev\music-hub\upload-config.json`。
