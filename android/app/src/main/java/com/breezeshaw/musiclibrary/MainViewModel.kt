@@ -1,6 +1,7 @@
 package com.breezeshaw.musiclibrary
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 data class LibraryUiState(
     val tracks: List<Track> = emptyList(),
@@ -30,6 +32,8 @@ data class LibraryUiState(
     val pcError: String? = null,
     val pcMessage: String? = null,
     val pcLastSync: Long = 0L,
+    val pcDownloading: Set<String> = emptySet(),
+    val pcBulkRunning: Boolean = false,
     val isScanning: Boolean = false,
     val error: String? = null,
     val nowPlaying: PlaybackItem? = null,
@@ -92,13 +96,72 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playPc(track: PcTrack) {
-        val url = PcSync.streamUrl(app, track.id) ?: return
+        val localPath = track.offlinePath?.takeIf { File(it).exists() }
+        val url = localPath?.let { Uri.fromFile(File(it)).toString() } ?: PcSync.streamUrl(app, track.id) ?: return
         val active = player ?: createPlayer()
         val item = PlaybackItem("pc:${track.id}", track.title, track.artist, url)
         _uiState.update { it.copy(nowPlaying = item, isPlaying = false, error = null) }
         active.setMediaItem(MediaItem.fromUri(url))
         active.prepare()
         active.play()
+    }
+
+    fun downloadPc(track: PcTrack) {
+        val config = PcPreferences.read(app) ?: return
+        if (_uiState.value.pcDownloading.contains(track.id) || track.offlinePath?.let { File(it).exists() } == true) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(pcDownloading = it.pcDownloading + track.id, pcError = null, pcMessage = null) }
+            try {
+                val saved = withContext(Dispatchers.IO) { PcSync.download(app, config, track) }
+                _uiState.update { state ->
+                    state.copy(
+                        pcTracks = state.pcTracks.map { if (it.id == saved.id) saved else it },
+                        pcDownloading = state.pcDownloading - track.id,
+                        pcMessage = "“${track.title}”已下载到本机，可离线播放。",
+                    )
+                }
+            } catch (error: Exception) {
+                _uiState.update { it.copy(pcDownloading = it.pcDownloading - track.id, pcError = error.message ?: "下载失败") }
+            }
+        }
+    }
+
+    fun downloadRemainingPc() {
+        val config = PcPreferences.read(app) ?: return
+        if (_uiState.value.pcBulkRunning) return
+        val pending = _uiState.value.pcTracks.filter { it.offlinePath?.let { path -> File(path).exists() } != true }
+        if (pending.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    pcBulkRunning = true,
+                    pcDownloading = pending.map { track -> track.id }.toSet(),
+                    pcError = null,
+                    pcMessage = "准备下载 ${pending.size} 首离线音频…",
+                )
+            }
+            var completed = 0
+            try {
+                for (track in pending) {
+                    _uiState.update { it.copy(pcMessage = "正在下载 ${completed + 1}/${pending.size}：${track.title}") }
+                    val saved = withContext(Dispatchers.IO) { PcSync.download(app, config, track) }
+                    completed += 1
+                    _uiState.update { state ->
+                        state.copy(pcTracks = state.pcTracks.map { if (it.id == saved.id) saved else it })
+                    }
+                }
+                _uiState.update { it.copy(pcMessage = "离线下载完成：共 $completed 首。", pcBulkRunning = false, pcDownloading = emptySet()) }
+            } catch (error: Exception) {
+                _uiState.update {
+                    it.copy(
+                        pcBulkRunning = false,
+                        pcDownloading = emptySet(),
+                        pcMessage = "已下载 $completed/${pending.size} 首，后续下载中断。",
+                        pcError = error.message ?: "下载失败",
+                    )
+                }
+            }
+        }
     }
 
     private fun createPlayer(): ExoPlayer {
@@ -180,7 +243,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         PcPreferences.clear(app)
         PcSyncWorker.cancel(app)
         _uiState.update {
-            it.copy(pcConfigured = false, pcServer = "", pcTracks = emptyList(), pcError = null, pcMessage = "已断开 PC 主库；本机音乐库不受影响。", pcLastSync = 0)
+            it.copy(pcConfigured = false, pcServer = "", pcTracks = emptyList(), pcError = null, pcMessage = "已断开 PC 主库；本机音乐库不受影响。", pcLastSync = 0, pcDownloading = emptySet(), pcBulkRunning = false)
         }
     }
 

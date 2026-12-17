@@ -102,6 +102,8 @@ class MainActivity : ComponentActivity() {
                     onConnectPc = viewModel::connectPc,
                     onSyncPc = viewModel::syncPc,
                     onDisconnectPc = viewModel::disconnectPc,
+                    onDownloadPc = viewModel::downloadPc,
+                    onDownloadRemainingPc = viewModel::downloadRemainingPc,
                     onTogglePlayback = viewModel::togglePlayback,
                 )
             }
@@ -121,6 +123,8 @@ private fun LibraryScreen(
     onConnectPc: (String, String, String) -> Unit,
     onSyncPc: () -> Unit,
     onDisconnectPc: () -> Unit,
+    onDownloadPc: (PcTrack) -> Unit,
+    onDownloadRemainingPc: () -> Unit,
     onTogglePlayback: () -> Unit,
 ) {
     val stats = remember(state.tracks) { state.tracks.stats() }
@@ -180,6 +184,8 @@ private fun LibraryScreen(
                     onConnectPc = onConnectPc,
                     onSyncPc = onSyncPc,
                     onDisconnectPc = onDisconnectPc,
+                    onDownloadPc = onDownloadPc,
+                    onDownloadRemainingPc = onDownloadRemainingPc,
                 )
                 return@Column
             }

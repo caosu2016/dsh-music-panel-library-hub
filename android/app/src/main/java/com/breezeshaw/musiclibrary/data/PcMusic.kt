@@ -1,6 +1,7 @@
 package com.breezeshaw.musiclibrary.data
 
 import android.content.Context
+import android.os.Environment
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -15,6 +16,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 data class PcTrack(
@@ -34,6 +36,9 @@ data class PcTrack(
     val path: String,
     val starred: Boolean,
     val coverArt: String,
+    val offlinePath: String? = null,
+    val offlineSize: Long = 0,
+    val offlineAt: Long = 0,
 )
 
 data class PcServerConfig(
@@ -237,6 +242,60 @@ object PcSync {
     fun streamUrl(context: Context, songId: String): String? {
         val config = PcPreferences.read(context) ?: return null
         return SubsonicClient(config).streamUrl(songId)
+    }
+
+    /**
+     * Download the original bytes to app-private storage. The file is not
+     * placed in the public Music collection, so a library rescan cannot
+     * mistake it for a second, phone-local copy.
+     */
+    fun download(context: Context, config: PcServerConfig, track: PcTrack): PcTrack {
+        val app = context.applicationContext
+        val directory = File(app.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: File(app.filesDir, "music"), "offline")
+        if (!directory.exists()) directory.mkdirs()
+        val suffix = track.suffix.takeIf { it.matches(Regex("[A-Za-z0-9]{1,8}")) } ?: "audio"
+        val safeId = track.id.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val target = File(directory, "$safeId.$suffix")
+        val part = File(directory, "$safeId.part")
+        val client = SubsonicClient(config)
+        val address = client.endpoint("download.view", mapOf("id" to track.id))
+        val connection = URL(address).openConnection() as HttpURLConnection
+        connection.connectTimeout = 10_000
+        connection.readTimeout = 60_000
+        connection.setRequestProperty("User-Agent", "BreezeMusic/0.1")
+        try {
+            val status = connection.responseCode
+            if (status !in 200..299) throw PcSyncException("下载“${track.title}”失败：HTTP $status")
+            var total = 0L
+            connection.inputStream.use { input ->
+                part.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(128 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        total += read
+                    }
+                }
+            }
+            if (total <= 0L) throw PcSyncException("下载“${track.title}”得到空文件")
+            if (track.sizeBytes > 0 && total != track.sizeBytes) {
+                throw PcSyncException("下载“${track.title}”大小不匹配（得到 $total，应为 ${track.sizeBytes}）")
+            }
+            if (target.exists()) target.delete()
+            if (!part.renameTo(target)) throw PcSyncException("无法保存离线文件")
+            val at = System.currentTimeMillis()
+            LibraryDatabase(app).markOffline(track.id, target.absolutePath, total, at)
+            return track.copy(offlinePath = target.absolutePath, offlineSize = total, offlineAt = at)
+        } catch (error: PcSyncException) {
+            part.delete()
+            throw error
+        } catch (error: Exception) {
+            part.delete()
+            throw PcSyncException("下载“${track.title}”失败：${error.message ?: "网络中断"}")
+        } finally {
+            connection.disconnect()
+        }
     }
 }
 

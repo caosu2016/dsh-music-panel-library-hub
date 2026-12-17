@@ -10,7 +10,7 @@ import android.database.sqlite.SQLiteOpenHelper
  * account: losing access to QQ Music or NetEase must never remove a track entry
  * from the user's own library.
  */
-class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, "breeze_music.db", null, 2) {
+class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, "breeze_music.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -33,10 +33,12 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, "breeze_musi
         db.execSQL("CREATE INDEX tracks_title_idx ON tracks(title COLLATE NOCASE)")
         db.execSQL("CREATE INDEX tracks_artist_idx ON tracks(artist COLLATE NOCASE)")
         createRemoteTracks(db)
+        createOfflineFiles(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createRemoteTracks(db)
+        if (oldVersion < 3) createOfflineFiles(db)
     }
 
     private fun createRemoteTracks(db: SQLiteDatabase) {
@@ -63,6 +65,19 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, "breeze_musi
             """.trimIndent(),
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS remote_tracks_title_idx ON remote_tracks(title COLLATE NOCASE)")
+    }
+
+    private fun createOfflineFiles(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS offline_files (
+                remote_id TEXT PRIMARY KEY,
+                path TEXT NOT NULL,
+                size_bytes INTEGER NOT NULL,
+                downloaded_at INTEGER NOT NULL
+            )
+            """.trimIndent(),
+        )
     }
 
     fun replaceAll(tracks: List<Track>) {
@@ -160,11 +175,12 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, "breeze_musi
         val tracks = ArrayList<PcTrack>()
         readableDatabase.rawQuery(
             """
-            SELECT remote_id, title, artist, album, album_id, artist_id, duration_ms,
-                   track_number, year, suffix, content_type, size_bytes, bit_rate,
-                   path, starred, cover_art
-            FROM remote_tracks
-            ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE, track_number, title COLLATE NOCASE
+            SELECT r.remote_id, r.title, r.artist, r.album, r.album_id, r.artist_id, r.duration_ms,
+                   r.track_number, r.year, r.suffix, r.content_type, r.size_bytes, r.bit_rate,
+                   r.path, r.starred, r.cover_art, o.path, o.size_bytes, o.downloaded_at
+            FROM remote_tracks r
+            LEFT JOIN offline_files o ON o.remote_id = r.remote_id
+            ORDER BY r.artist COLLATE NOCASE, r.album COLLATE NOCASE, r.track_number, r.title COLLATE NOCASE
             """.trimIndent(),
             null,
         ).use { cursor ->
@@ -186,9 +202,30 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, "breeze_musi
                     path = cursor.getString(13),
                     starred = cursor.getInt(14) != 0,
                     coverArt = cursor.getString(15),
+                    offlinePath = if (cursor.isNull(16)) null else cursor.getString(16),
+                    offlineSize = if (cursor.isNull(17)) 0L else cursor.getLong(17),
+                    offlineAt = if (cursor.isNull(18)) 0L else cursor.getLong(18),
                 )
             }
         }
         return tracks
+    }
+
+    fun markOffline(remoteId: String, path: String, sizeBytes: Long, downloadedAt: Long) {
+        val values = ContentValues(4).apply {
+            put("remote_id", remoteId)
+            put("path", path)
+            put("size_bytes", sizeBytes)
+            put("downloaded_at", downloadedAt)
+        }
+        writableDatabase.insertWithOnConflict("offline_files", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun offlineFiles(): Map<String, Pair<String, Long>> {
+        val result = HashMap<String, Pair<String, Long>>()
+        readableDatabase.rawQuery("SELECT remote_id, path, size_bytes FROM offline_files", null).use { cursor ->
+            while (cursor.moveToNext()) result[cursor.getString(0)] = cursor.getString(1) to cursor.getLong(2)
+        }
+        return result
     }
 }

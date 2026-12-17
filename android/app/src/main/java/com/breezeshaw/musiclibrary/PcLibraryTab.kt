@@ -28,6 +28,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +55,8 @@ internal fun PcLibraryTab(
     onConnectPc: (String, String, String) -> Unit,
     onSyncPc: () -> Unit,
     onDisconnectPc: () -> Unit,
+    onDownloadPc: (PcTrack) -> Unit,
+    onDownloadRemainingPc: () -> Unit,
 ) {
     if (!state.pcConfigured) {
         ConnectPcForm(state = state, onConnectPc = onConnectPc)
@@ -84,6 +87,7 @@ internal fun PcLibraryTab(
                 Text(
                     buildString {
                         append("共 ${state.pcTracks.size} 首")
+                        append(" · 已离线 ${state.pcTracks.count { !it.offlinePath.isNullOrBlank() }} 首")
                         if (state.pcLastSync > 0) append(" · 上次同步 ${formatTime(state.pcLastSync)}")
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -98,6 +102,9 @@ internal fun PcLibraryTab(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Button(onClick = onSyncPc, enabled = !state.pcBusy) { Text(if (state.pcBusy) "同步中…" else "立即同步") }
+            FilledTonalButton(onClick = onDownloadRemainingPc, enabled = !state.pcBulkRunning && !state.pcBusy) {
+                Text(if (state.pcBulkRunning) "下载中…" else "下载全部")
+            }
             OutlinedButton(onClick = onDisconnectPc, enabled = !state.pcBusy) { Text("断开") }
         }
         state.pcMessage?.let { MessageSurface(it, error = false) }
@@ -132,7 +139,13 @@ internal fun PcLibraryTab(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 items(filtered, key = { it.id }) { track ->
-                    PcTrackRow(track, state.nowPlaying?.key == "pc:${track.id}") { onPlayPc(track) }
+                    PcTrackRow(
+                        track = track,
+                        selected = state.nowPlaying?.key == "pc:${track.id}",
+                        downloading = state.pcDownloading.contains(track.id),
+                        onClick = { onPlayPc(track) },
+                        onDownload = { onDownloadPc(track) },
+                    )
                 }
             }
         }
@@ -227,7 +240,7 @@ private fun MessageSurface(message: String, error: Boolean) {
 }
 
 @Composable
-private fun PcTrackRow(track: PcTrack, selected: Boolean, onClick: () -> Unit) {
+private fun PcTrackRow(track: PcTrack, selected: Boolean, downloading: Boolean, onClick: () -> Unit, onDownload: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
@@ -265,7 +278,22 @@ private fun PcTrackRow(track: PcTrack, selected: Boolean, onClick: () -> Unit) {
                 )
             }
             Spacer(Modifier.width(8.dp))
-            Text(formatPcDuration(track.durationMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(horizontalAlignment = Alignment.End) {
+                Text(formatPcDuration(track.durationMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(
+                    onClick = onDownload,
+                    enabled = !downloading && track.offlinePath.isNullOrBlank(),
+                ) {
+                    Text(
+                        when {
+                            !track.offlinePath.isNullOrBlank() -> "已离线"
+                            downloading -> "下载中…"
+                            else -> "下载"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
         }
     }
 }
