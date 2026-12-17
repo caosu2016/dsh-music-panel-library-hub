@@ -221,6 +221,11 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, "breeze_musi
         writableDatabase.insertWithOnConflict("offline_files", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    fun setRemoteStarred(remoteId: String, starred: Boolean) {
+        val values = ContentValues(1).apply { put("starred", if (starred) 1 else 0) }
+        writableDatabase.update("remote_tracks", values, "remote_id = ?", arrayOf(remoteId))
+    }
+
     fun offlineFiles(): Map<String, Pair<String, Long>> {
         val result = HashMap<String, Pair<String, Long>>()
         readableDatabase.rawQuery("SELECT remote_id, path, size_bytes FROM offline_files", null).use { cursor ->

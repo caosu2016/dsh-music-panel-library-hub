@@ -57,6 +57,7 @@ internal fun PcLibraryTab(
     onDisconnectPc: () -> Unit,
     onDownloadPc: (PcTrack) -> Unit,
     onDownloadRemainingPc: () -> Unit,
+    onToggleStar: (PcTrack) -> Unit,
 ) {
     if (!state.pcConfigured) {
         ConnectPcForm(state = state, onConnectPc = onConnectPc)
@@ -143,8 +144,10 @@ internal fun PcLibraryTab(
                         track = track,
                         selected = state.nowPlaying?.key == "pc:${track.id}",
                         downloading = state.pcDownloading.contains(track.id),
+                        starring = state.pcStarUpdating.contains(track.id),
                         onClick = { onPlayPc(track) },
                         onDownload = { onDownloadPc(track) },
+                        onToggleStar = { onToggleStar(track) },
                     )
                 }
             }
@@ -240,7 +243,15 @@ private fun MessageSurface(message: String, error: Boolean) {
 }
 
 @Composable
-private fun PcTrackRow(track: PcTrack, selected: Boolean, downloading: Boolean, onClick: () -> Unit, onDownload: () -> Unit) {
+private fun PcTrackRow(
+    track: PcTrack,
+    selected: Boolean,
+    downloading: Boolean,
+    starring: Boolean,
+    onClick: () -> Unit,
+    onDownload: () -> Unit,
+    onToggleStar: () -> Unit,
+) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
@@ -278,6 +289,13 @@ private fun PcTrackRow(track: PcTrack, selected: Boolean, downloading: Boolean, 
                 )
             }
             Spacer(Modifier.width(8.dp))
+            TextButton(onClick = onToggleStar, enabled = !starring) {
+                Text(
+                    if (track.starred) "★" else "☆",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = if (track.starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Column(horizontalAlignment = Alignment.End) {
                 Text(formatPcDuration(track.durationMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(

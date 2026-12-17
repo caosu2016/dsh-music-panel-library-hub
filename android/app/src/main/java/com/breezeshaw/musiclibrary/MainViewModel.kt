@@ -34,6 +34,7 @@ data class LibraryUiState(
     val pcLastSync: Long = 0L,
     val pcDownloading: Set<String> = emptySet(),
     val pcBulkRunning: Boolean = false,
+    val pcStarUpdating: Set<String> = emptySet(),
     val isScanning: Boolean = false,
     val error: String? = null,
     val nowPlaying: PlaybackItem? = null,
@@ -164,6 +165,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun togglePcStar(track: PcTrack) {
+        val config = PcPreferences.read(app) ?: return
+        if (_uiState.value.pcStarUpdating.contains(track.id)) return
+        val target = !track.starred
+        viewModelScope.launch {
+            _uiState.update { it.copy(pcStarUpdating = it.pcStarUpdating + track.id, pcError = null) }
+            try {
+                val tracks = withContext(Dispatchers.IO) { PcSync.setStarred(app, config, track.id, target) }
+                _uiState.update {
+                    it.copy(
+                        pcTracks = tracks,
+                        pcStarUpdating = it.pcStarUpdating - track.id,
+                        pcMessage = if (target) "已收藏“${track.title}”到 PC 主库。" else "已取消收藏“${track.title}”。",
+                    )
+                }
+            } catch (error: Exception) {
+                _uiState.update {
+                    it.copy(pcStarUpdating = it.pcStarUpdating - track.id, pcError = error.message ?: "更新收藏状态失败")
+                }
+            }
+        }
+    }
+
     private fun createPlayer(): ExoPlayer {
         val created = ExoPlayer.Builder(getApplication()).build()
         created.addListener(object : Player.Listener {
@@ -243,7 +267,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         PcPreferences.clear(app)
         PcSyncWorker.cancel(app)
         _uiState.update {
-            it.copy(pcConfigured = false, pcServer = "", pcTracks = emptyList(), pcError = null, pcMessage = "已断开 PC 主库；本机音乐库不受影响。", pcLastSync = 0, pcDownloading = emptySet(), pcBulkRunning = false)
+            it.copy(pcConfigured = false, pcServer = "", pcTracks = emptyList(), pcError = null, pcMessage = "已断开 PC 主库；本机音乐库不受影响。", pcLastSync = 0, pcDownloading = emptySet(), pcBulkRunning = false, pcStarUpdating = emptySet())
         }
     }
 

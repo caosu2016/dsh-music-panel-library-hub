@@ -204,7 +204,8 @@ class SubsonicClient(config: PcServerConfig) {
                     sizeBytes = song.optLong("size"),
                     bitRate = song.optInt("bitRate"),
                     path = song.optString("path"),
-                    starred = !song.isNull("starred") && song.optBoolean("starred"),
+                    // OpenSubsonic serializes starred as a timestamp, not a boolean.
+                    starred = !song.isNull("starred") && song.optString("starred").isNotEmpty(),
                     coverArt = song.optString("coverArt"),
                 )
             }
@@ -225,6 +226,10 @@ class SubsonicClient(config: PcServerConfig) {
             if (maxBitRate > 0) put("maxBitRate", maxBitRate.toString())
         },
     )
+
+    fun setStarred(songId: String, starred: Boolean) {
+        requestJson(if (starred) "star.view" else "unstar.view", mapOf("id" to songId))
+    }
 }
 
 object PcSync {
@@ -242,6 +247,13 @@ object PcSync {
     fun streamUrl(context: Context, songId: String): String? {
         val config = PcPreferences.read(context) ?: return null
         return SubsonicClient(config).streamUrl(songId)
+    }
+
+    fun setStarred(context: Context, config: PcServerConfig, songId: String, starred: Boolean): List<PcTrack> {
+        SubsonicClient(config).setStarred(songId, starred)
+        val app = context.applicationContext
+        LibraryDatabase(app).setRemoteStarred(songId, starred)
+        return LibraryDatabase(app).readRemoteTracks()
     }
 
     /**
