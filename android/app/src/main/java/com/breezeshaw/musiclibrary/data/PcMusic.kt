@@ -294,9 +294,12 @@ object PcSync {
         val client = SubsonicClient(config)
         client.ping()
         val tracks = client.fetchAllSongs()
-        LibraryDatabase(context.applicationContext).replaceRemoteTracks(tracks)
+        val database = LibraryDatabase(context.applicationContext)
+        database.replaceRemoteTracks(tracks)
         PcPreferences.markSynced(context.applicationContext, tracks.size)
-        return tracks
+        // Return the joined view so existing offline-file markers survive a
+        // catalog refresh in the in-memory UI state.
+        return database.readRemoteTracks()
     }
 
     fun fetchPlaylists(config: PcServerConfig): List<PcPlaylist> =

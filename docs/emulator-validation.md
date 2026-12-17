@@ -1,0 +1,30 @@
+# Android 16 模拟器验证记录（2026-12-18）
+
+## 环境
+
+- Windows 11 26H2 x64，WHPX 可用。
+- Android Emulator 37.3.10，AVD `BreezeTest`，Android 16 / API 36，`default;x86_64` 系统镜像。
+- 安装包：`shiyinku-0.7.0-debug.apk` 起步，修复后装上 `shiyinku-0.8.0-debug.apk`。
+- 通过 `adb reverse tcp:4533 tcp:4533`、`adb reverse tcp:4534 tcp:4534`，在模拟器内用 `http://127.0.0.1:4533` 访问本机 Navidrome。它验证的是应用网络/API 逻辑，不等同于真实 Wi‑Fi 防火墙场景。
+
+## 实际通过的项目
+
+1. **安装与启动**：APK 安装成功，`MainActivity` 正常启动；授予 `READ_MEDIA_AUDIO`。模拟器 `/sdcard/Music` 推入 `wukong.flac` 和 `daikuluotian-clip.mp3`，点“重新扫描”后显示 2 首、2 歌手、2 专辑。
+2. **本地播放**：点 `wukong` 后底栏显示“正在播放 wukong Some Artist 暂停”，点暂停后变为“已选中/播放”。没有崩溃。
+3. **连接与目录同步**：PC 主库页填地址、`admin`、密码，连接成功显示 `navidrome 0.65.0 (b2debbb3)，已同步 3 首`。3 首为测试库当时内容，另一个原有歌单 `1（1）` 也显示出来。
+4. **远程播放**：点 PC 库中的 `wukong`，UI 进入“正在播放”；Navidrome 日志出现 `Streaming file ... format=raw originalFormat=flac ... transcoding=false user=admin`。
+5. **离线下载**：点 wukong 的“下载”，UI 提示“已下载到本机，可离线播放”，离线计数 1；应用外部目录里文件 `6bzUChpaKznyYBjOMB2nH5.flac` 11,126,336 字节，SHA‑256 与主库源文件完全一致。
+6. **服务器离线时仍可播**：停止 Navidrome，强制停止并重开 App，PC 主库缓存仍显示 3 首、已离线 1；点 wukong 仍进入“正在播放”。之后通过登录启动快捷方式恢复 Navidrome 和上传服务，健康检查通过。
+7. **收藏双向**：点 wukong 星标，UI 提示已收藏；`getStarred2` 返回 wukong；再点取消后 UI 提示取消，`getStarred2` 的 `starred2` 为空。
+8. **手机上传 PC**：点本机 `daikuluotian-clip` 的“上传到 PC”，UI 显示上传并完成扫描；Navidrome 曲库 3→4，`Inbox` 出现对应 MP3。仅删除本次测试产生的重复文件并重新扫描，库恢复 3 首。Inbox 中已有的 `&Z.flac` 不是本次测试文件，保留未动。
+9. **手机端新建歌单**：在 wukong 的“歌单”对话框输入 `EmulatorPlaylist`，点“新建并加入”，UI 显示歌单 2 个；Navidrome 返回新歌单 1 首。随后只删除本次测试歌单；用户原有歌单 `1` 保留。
+10. **0.8.0 回归修复**：发现刷新后内存列表丢失离线标记（UI 显示已离线 0，但文件与 DB 的 `offline_files` 都在）。改为刷新后重新从 DB 读取 JOIN 结果；重新安装 0.8.0 重开后，自动同步显示“共 3 首 · 已离线 1 首 · 歌单 1 个”。
+
+## 还不能算已验证
+
+- 真实 Redmi Turbo 4 / HyperOS 3 设备、真实 Wi‑Fi 路由器与 Windows 防火墙入站规则。
+- WorkManager 每 12 小时任务是否跨重启按时触发（只确认 APK 内含周期任务并成功创建 WorkManager 数据库）。
+- 应用切到后台/划掉后的持续播放：当前是页面进程内 ExoPlayer，尚无 MediaSessionService 前台通知。
+- 新增唯一手机音频的完整清理后验证（本次上传的是已有曲目的副本，删除测试副本后恢复）。
+- 歌单改名、删除、移出歌曲 UI。
+

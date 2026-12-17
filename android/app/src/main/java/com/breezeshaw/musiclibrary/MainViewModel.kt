@@ -74,6 +74,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     pcLastSync = PcPreferences.lastSync(app),
                 )
             }
+            if (config != null) syncPc()
         }
     }
 
