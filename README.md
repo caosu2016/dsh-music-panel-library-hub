@@ -13,12 +13,15 @@
 
 - 需求与第一轮技术验证已完成。
 - 已验证 PC 的 `dsh-music-panel` 能在登录后播放 QQ 音乐和网易云；部分 QQ 曲目仍会取流失败，不能当作稳定 API。
-- 本机未配置 `dsh-music-panel` 的本地曲库根目录，因此本地库当前为空。
+- PC 主库后端已落地：`D:\AndroidDev\navidrome\navidrome.exe`（v0.65.0）监听 `0.0.0.0:4533`，音乐目录 `D:\MusicLibrary`，数据目录 `D:\MusicLibraryData`。当前已复制 2 首可播放的测试音频；`ping`、`search3`、`stream`（含范围请求）均已验证。
+- DSH 的 Navidrome 连接已配置，账号 `admin`，启用完整曲库与保存密码选项；安装 ffmpeg 后，DSH 已能经 Navidrome 播放 `wukong.flac`，播放位置正常推进。
+- 手机访问 PC 使用 `http://192.168.1.4:4533`。需要 Windows 防火墙允许 TCP 4533 入站；当前 WLAN 被 Windows 标记为“公用”，本会话无管理员权限，未能修改防火墙规则。
 - 安卓端已到 **0.2.0 调试版**：
   - 本机曲库扫描、搜索、SQLite 缓存和基础播放。
   - 增加「PC 主库」页，可按 Subsonic/Navidrome 地址、用户名、密码连接。
   - 「立即同步」读取 PC 主库的全部歌曲资料并缓存为数据库；PC 歌曲可在手机端点击播放。
   - 设置连接后安排 WorkManager 唯一周期任务：仅 `UNMETERED` 网络、每 12 小时一次；应用内另有手动同步。
+  - 远程播放 URL 使用 Navidrome `format=raw`，直接播放原始 FLAC/MP3，不依赖 PC 安装 FFmpeg。
   - 注意：这里同步的是曲库目录；离线音频下载、手机音频上传、收藏/歌单双向同步和换机恢复尚未实现。
 
 ## 已确定的边界
