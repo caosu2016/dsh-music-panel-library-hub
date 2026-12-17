@@ -12,8 +12,9 @@ PC 主库是长期数据源，手机是缓存与离线副本。以下步骤假�
 ## 已验证和未验证
 
 - 已验证：PC 端 Navidrome、收藏/歌单写接口、上传服务扫描、Windows 登录自启动。
-- 已编译但未在真机跑过：Android 0.7.0 的 MediaStore 扫描、ExoPlayer 播放、连接同步、离线下载、收藏、歌单与上传。
-- 未完成：手机端歌单改名/删除/移出歌曲、后台 MediaSessionService 播放、标签修改同步。
+- 已在 Android 16 x86_64 模拟器跑通（0.7.0 / 0.8.0）：MediaStore 扫描、ExoPlayer 本地/远程/停服离线播放、连接同步、离线下载、收藏、手机端新建歌单与上传。详细记录见 [emulator-validation.md](emulator-validation.md)。
+- 未在真实 Redmi/HyperOS 设备和真实 Wi‑Fi 防火墙环境跑过。
+- 未完成：手机端歌单改名/删除/移出歌曲、后台 MediaSessionService 播放、标签修改同步；换手机恢复目前属于已验证流程的代码与模拟器验证，尚未用第二台真实手机端到端走一遍。
 
 ## 主库备份
 
