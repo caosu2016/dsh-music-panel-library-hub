@@ -1,6 +1,7 @@
 package com.breezeshaw.musiclibrary
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -62,8 +64,12 @@ internal fun PcLibraryTab(
     onToggleStar: (PcTrack) -> Unit,
     onAddToPlaylist: (PcPlaylist, PcTrack) -> Unit,
     onCreatePlaylistWithTrack: (String, PcTrack) -> Unit,
+    onRenamePlaylist: (String, String) -> Unit,
+    onRemovePlaylistSong: (String, String) -> Unit,
+    onDeletePlaylist: (String) -> Unit,
 ) {
     var playlistTarget by remember { mutableStateOf<PcTrack?>(null) }
+    var managedPlaylistId by remember { mutableStateOf<String?>(null) }
     if (!state.pcConfigured) {
         ConnectPcForm(state = state, onConnectPc = onConnectPc)
         return
@@ -101,13 +107,13 @@ internal fun PcLibraryTab(
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
                 if (state.pcPlaylists.isNotEmpty()) {
-                    Text(
-                        state.pcPlaylists.joinToString("　") { "${it.name}（${it.songCount}）" },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        state.pcPlaylists.forEach { playlist ->
+                            TextButton(onClick = { managedPlaylistId = playlist.id }) {
+                                Text("管理 · ${playlist.name}（${playlist.songCount}）")
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -185,6 +191,80 @@ internal fun PcLibraryTab(
             },
         )
     }
+    state.pcPlaylists.firstOrNull { it.id == managedPlaylistId }?.let { playlist ->
+        PlaylistManagerDialog(
+            playlist = playlist,
+            tracks = state.pcTracks,
+            busy = state.pcPlaylistBusy,
+            onDismiss = { managedPlaylistId = null },
+            onRename = { name -> onRenamePlaylist(playlist.id, name) },
+            onRemoveSong = { songId -> onRemovePlaylistSong(playlist.id, songId) },
+            onDelete = {
+                onDeletePlaylist(playlist.id)
+                managedPlaylistId = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun PlaylistManagerDialog(
+    playlist: PcPlaylist,
+    tracks: List<PcTrack>,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onRename: (String) -> Unit,
+    onRemoveSong: (String) -> Unit,
+    onDelete: () -> Unit,
+) {
+    var name by remember(playlist.id) { mutableStateOf(playlist.name) }
+    var confirmDelete by remember(playlist.id) { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("管理歌单") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(80) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("歌单名称") },
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = { onRename(name) },
+                    enabled = !busy && name.isNotBlank() && name.trim() != playlist.name,
+                ) { Text("保存改名") }
+                Spacer(Modifier.height(14.dp))
+                Text("歌曲（${playlist.songCount}）", fontWeight = FontWeight.Bold)
+                playlist.songIds.forEachIndexed { index, songId ->
+                    val track = tracks.firstOrNull { it.id == songId }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(track?.title ?: "未知曲目 ${index + 1}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (track != null) {
+                                Text(track.artist, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        TextButton(onClick = { onRemoveSong(songId) }, enabled = !busy) { Text("移出") }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Button(
+                    onClick = {
+                        if (confirmDelete) onDelete() else confirmDelete = true
+                    },
+                    enabled = !busy,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Text(if (confirmDelete) "再次点击确认删除" else "删除歌单")
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+    )
 }
 
 @Composable

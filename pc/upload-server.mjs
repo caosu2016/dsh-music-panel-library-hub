@@ -10,6 +10,9 @@ import crypto from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import os from 'node:os';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const configPath = process.argv[2] || path.join(here, 'upload-config.json');
@@ -17,6 +20,10 @@ const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 const inbox = path.resolve(config.inbox);
 const maxBytes = Number(config.maxBytes) || 500 * 1024 * 1024;
 const allowedExtensions = new Set(['.mp3', '.flac', '.m4a', '.aac', '.wav', '.ogg', '.opus', '.ape', '.wma', '.dsf']);
+const execFileAsync = promisify(execFile);
+const workerPath = path.join(here, 'online-playlists-worker.mjs');
+const pluginRoot = config.dshPluginRoot || path.join(os.homedir(), '.dsh', 'profiles', 'desktop', 'node_modules', 'dsh-music-panel');
+const dshMusicDir = config.dshMusicDir || path.join(os.homedir(), '.dsh', 'music');
 fs.mkdirSync(inbox, { recursive: true });
 
 function sha256(value) {
@@ -46,6 +53,41 @@ function authorized(request) {
   // reusable upload credential.
   const suppliedHash = sha256(supplied);
   return crypto.timingSafeEqual(Buffer.from(suppliedHash, 'hex'), Buffer.from(expected, 'hex'));
+}
+
+function safeError(message) {
+  return String(message || '读取在线歌单失败')
+    .replace(/MUSIC_[A-Z_]+=[^;,\s]+/gi, 'MUSIC_TOKEN=[redacted]')
+    .replace(/(cookie|token|uin|skey|p_skey|qm_keyst|qqmusic_key)=([^&\s;,]+)/gi, '$1=[redacted]')
+    .replace(/[0-9a-f]{64,}/gi, '[redacted]')
+    .slice(0, 500);
+}
+
+async function runOnlineWorker(provider, playlistId = '') {
+  if (!['qq', 'netease'].includes(provider)) throw new Error('目前只支持 QQ 音乐和网易云音乐');
+  if (playlistId && !/^[A-Za-z0-9_-]{1,200}$/.test(playlistId)) throw new Error('歌单 ID 无效');
+  const resultFile = path.join(os.tmpdir(), `breeze-online-${crypto.randomUUID()}.json`);
+  try {
+    await execFileAsync(
+      process.execPath,
+      [workerPath, pluginRoot, dshMusicDir, provider, playlistId, resultFile],
+      { timeout: 120_000, maxBuffer: 32 * 1024 * 1024, windowsHide: true },
+    );
+  } catch (error) {
+    // A provider failure is written by the worker to resultFile. If it could
+    // not even write that file, use only a generic message (never its logs,
+    // which come from upstream libraries and may contain cookies).
+    console.error('online playlist worker failed:', safeError(error?.killed ? '读取超时' : '进程异常退出'));
+  }
+  try {
+    const result = JSON.parse(await fsp.readFile(resultFile, 'utf8'));
+    if (!result?.ok) return { ok: false, error: safeError(result?.error) };
+    return result;
+  } catch {
+    return { ok: false, error: '在线歌单读取失败，请检查 PC 上的 DSH 登录状态后重试' };
+  } finally {
+    await fsp.rm(resultFile, { force: true }).catch(() => {});
+  }
 }
 
 function safeAudioName(input) {
@@ -93,12 +135,25 @@ const server = http.createServer(async (request, response) => {
     sendJson(response, 200, { ok: true, service: 'breeze-music-upload' });
     return;
   }
-  if (request.method !== 'POST' || url.pathname !== '/upload') {
-    sendJson(response, 404, { ok: false, error: 'Not found' });
-    return;
-  }
   if (!authorized(request)) {
     sendJson(response, 401, { ok: false, error: 'Unauthorized' });
+    return;
+  }
+  if (request.method === 'GET' && url.pathname === '/online/playlists') {
+    const provider = String(url.searchParams.get('provider') || '').toLowerCase();
+    const result = await runOnlineWorker(provider);
+    sendJson(response, result.ok ? 200 : 502, result);
+    return;
+  }
+  if (request.method === 'GET' && url.pathname === '/online/playlist') {
+    const provider = String(url.searchParams.get('provider') || '').toLowerCase();
+    const id = String(url.searchParams.get('id') || '');
+    const result = await runOnlineWorker(provider, id);
+    sendJson(response, result.ok ? 200 : 502, result);
+    return;
+  }
+  if (request.method !== 'POST' || url.pathname !== '/upload') {
+    sendJson(response, 404, { ok: false, error: 'Not found' });
     return;
   }
   const name = safeAudioName(url.searchParams.get('name'));

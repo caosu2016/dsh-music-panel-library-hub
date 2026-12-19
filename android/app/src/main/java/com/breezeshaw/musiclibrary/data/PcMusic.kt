@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -59,6 +60,36 @@ data class PcPlaylist(
     val songCount: Int,
     val songIds: List<String>,
     val changed: String = "",
+)
+
+data class OnlinePlaylistSummary(
+    val provider: String,
+    val id: String,
+    val name: String,
+    val trackCount: Int,
+    val creator: String = "",
+    val isOwned: Boolean = false,
+    val isLike: Boolean = false,
+)
+
+data class OnlineSong(
+    val provider: String,
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationMs: Long,
+    val coverUrl: String,
+    val externalUrl: String,
+)
+
+data class OnlinePlaylistDetail(
+    val provider: String,
+    val id: String,
+    val name: String,
+    val trackCount: Int,
+    val songs: List<OnlineSong>,
+    val truncated: Boolean,
 )
 
 class PcSyncException(message: String) : Exception(message)
@@ -264,11 +295,26 @@ class SubsonicClient(config: PcServerConfig) {
     }
 
     fun removeSongFromPlaylist(playlistId: String, songId: String) {
-        requestJson("updatePlaylist.view", mapOf("playlistId" to playlistId, "songIdToRemove" to songId))
+        // Navidrome follows the classic Subsonic API here: removal is by
+        // current playlist index, not by song id. songIdToRemove is silently
+        // ignored by Navidrome 0.65, so resolve the position first.
+        val playlist = fetchPlaylists().firstOrNull { it.id == playlistId }
+            ?: throw IllegalStateException("歌单不存在或已被删除")
+        val index = playlist.songIds.indexOf(songId)
+        if (index < 0) return
+        requestJson("updatePlaylist.view", mapOf("playlistId" to playlistId, "songIndexToRemove" to index.toString()))
     }
 
     fun createPlaylist(name: String, firstSongId: String) {
         requestJson("createPlaylist.view", mapOf("name" to name, "songId" to firstSongId))
+    }
+
+    fun renamePlaylist(playlistId: String, name: String) {
+        requestJson("updatePlaylist.view", mapOf("playlistId" to playlistId, "name" to name))
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        requestJson("deletePlaylist.view", mapOf("id" to playlistId))
     }
 
     fun streamUrl(songId: String, maxBitRate: Int = 0): String = endpoint(
@@ -315,6 +361,96 @@ object PcSync {
         val client = SubsonicClient(config)
         client.createPlaylist(name, songId)
         return client.fetchPlaylists()
+    }
+
+    fun renamePlaylist(config: PcServerConfig, playlistId: String, name: String): List<PcPlaylist> {
+        val client = SubsonicClient(config)
+        client.renamePlaylist(playlistId, name)
+        return client.fetchPlaylists()
+    }
+
+    fun removeSongFromPlaylist(config: PcServerConfig, playlistId: String, songId: String): List<PcPlaylist> {
+        val client = SubsonicClient(config)
+        client.removeSongFromPlaylist(playlistId, songId)
+        return client.fetchPlaylists()
+    }
+
+    fun deletePlaylist(config: PcServerConfig, playlistId: String): List<PcPlaylist> {
+        val client = SubsonicClient(config)
+        client.deletePlaylist(playlistId)
+        return client.fetchPlaylists()
+    }
+
+    private fun hubGet(config: PcServerConfig, pathAndQuery: String): JSONObject {
+        val base = URL(normalizePcServer(config.server))
+        val connection = URL("${base.protocol}://${base.host}:4534$pathAndQuery").openConnection() as HttpURLConnection
+        connection.connectTimeout = 10_000
+        connection.readTimeout = 150_000
+        connection.setRequestProperty("x-breeze-upload", sha256Hex(config.password + "breeze-upload-v1"))
+        try {
+            val status = connection.responseCode
+            val text = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val json = try { JSONObject(text) } catch (error: Exception) { JSONObject() }
+            if (status !in 200..299 || !json.optBoolean("ok")) {
+                throw PcSyncException(json.optString("error").ifEmpty { "读取在线歌单失败（HTTP $status）" })
+            }
+            return json
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    fun fetchOnlinePlaylists(config: PcServerConfig, provider: String): List<OnlinePlaylistSummary> {
+        val json = hubGet(config, "/online/playlists?provider=" + URLEncoder.encode(provider, "UTF-8"))
+        val rows = json.optJSONArray("playlists") ?: JSONArray()
+        val result = ArrayList<OnlinePlaylistSummary>()
+        for (index in 0 until rows.length()) {
+            val row = rows.optJSONObject(index) ?: continue
+            val id = row.optString("id")
+            if (id.isEmpty()) continue
+            result += OnlinePlaylistSummary(
+                provider = row.optString("provider").ifEmpty { provider },
+                id = id,
+                name = row.optString("name").ifBlank { "未命名歌单" },
+                trackCount = row.optInt("trackCount"),
+                creator = row.optString("creator"),
+                isOwned = row.optBoolean("isOwned"),
+                isLike = row.optBoolean("isLike"),
+            )
+        }
+        return result
+    }
+
+    fun fetchOnlinePlaylist(config: PcServerConfig, provider: String, playlistId: String): OnlinePlaylistDetail {
+        val json = hubGet(
+            config,
+            "/online/playlist?provider=" + URLEncoder.encode(provider, "UTF-8") + "&id=" + URLEncoder.encode(playlistId, "UTF-8"),
+        )
+        val playlist = json.optJSONObject("playlist") ?: JSONObject()
+        val rows = playlist.optJSONArray("songs") ?: JSONArray()
+        val songs = ArrayList<OnlineSong>()
+        for (index in 0 until rows.length()) {
+            val row = rows.optJSONObject(index) ?: continue
+            songs += OnlineSong(
+                provider = row.optString("provider").ifEmpty { provider },
+                id = row.optString("id"),
+                title = row.optString("title").ifBlank { "未命名歌曲" },
+                artist = row.optString("artist").ifBlank { "未知歌手" },
+                album = row.optString("album"),
+                durationMs = row.optLong("durationMs"),
+                coverUrl = row.optString("coverUrl"),
+                externalUrl = row.optString("externalUrl"),
+            )
+        }
+        return OnlinePlaylistDetail(
+            provider = playlist.optString("provider").ifEmpty { provider },
+            id = playlist.optString("id").ifEmpty { playlistId },
+            name = playlist.optString("name").ifBlank { "未命名歌单" },
+            trackCount = playlist.optInt("trackCount", songs.size),
+            songs = songs,
+            truncated = playlist.optBoolean("truncated"),
+        )
     }
 
     fun streamUrl(context: Context, songId: String): String? {

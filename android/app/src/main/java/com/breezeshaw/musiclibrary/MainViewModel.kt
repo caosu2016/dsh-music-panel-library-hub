@@ -1,21 +1,29 @@
 package com.breezeshaw.musiclibrary
 
 import android.app.Application
+import android.content.ComponentName
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
 import com.breezeshaw.musiclibrary.data.PcPreferences
 import com.breezeshaw.musiclibrary.data.PcPlaylist
 import com.breezeshaw.musiclibrary.data.PcSync
 import com.breezeshaw.musiclibrary.data.PcSyncWorker
 import com.breezeshaw.musiclibrary.data.PcTrack
+import com.breezeshaw.musiclibrary.data.OnlinePlaylistDetail
+import com.breezeshaw.musiclibrary.data.OnlinePlaylistSummary
 import com.breezeshaw.musiclibrary.data.normalizePcServer
 import com.breezeshaw.musiclibrary.data.Track
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,6 +48,12 @@ data class LibraryUiState(
     val pcPlaylistBusy: Boolean = false,
     val uploadingLocal: Set<Long> = emptySet(),
     val localMessage: String? = null,
+    val onlinePlaylists: List<OnlinePlaylistSummary> = emptyList(),
+    val onlinePlaylistsLoaded: Boolean = false,
+    val onlinePlaylistsLoading: Boolean = false,
+    val onlineDetail: OnlinePlaylistDetail? = null,
+    val onlineDetailLoading: Boolean = false,
+    val onlineError: String? = null,
     val isScanning: Boolean = false,
     val error: String? = null,
     val nowPlaying: PlaybackItem? = null,
@@ -57,10 +71,58 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = (application as MusicLibraryApplication).repository
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
-    private var player: ExoPlayer? = null
     private val app = application
+    private val controllerReady = CompletableDeferred<MediaController>()
+    private val controllerFuture: ListenableFuture<MediaController>
+    private var controller: MediaController? = null
+
+    private val playbackListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            _uiState.update { it.copy(isPlaying = isPlaying) }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            val item = playbackItem(mediaItem) ?: return
+            _uiState.update { it.copy(nowPlaying = item, error = null) }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED) _uiState.update { it.copy(isPlaying = false) }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            _uiState.update {
+                it.copy(
+                    isPlaying = false,
+                    error = "播放“${it.nowPlaying?.title ?: "未知歌曲"}”失败：${error.message ?: error.errorCodeName}",
+                )
+            }
+        }
+    }
 
     init {
+        controllerFuture = MediaController.Builder(
+            app,
+            SessionToken(app, ComponentName(app, PlaybackService::class.java)),
+        ).buildAsync()
+        controllerFuture.addListener(
+            {
+                try {
+                    val ready = controllerFuture.get()
+                    controller = ready
+                    ready.addListener(playbackListener)
+                    ready.currentMediaItem?.let { item ->
+                        playbackItem(item)?.let { current -> _uiState.update { it.copy(nowPlaying = current) } }
+                    }
+                    _uiState.update { it.copy(isPlaying = ready.isPlaying) }
+                    controllerReady.complete(ready)
+                } catch (error: Exception) {
+                    controllerReady.completeExceptionally(error)
+                    _uiState.update { it.copy(error = "无法连接后台播放服务：${error.message ?: "未知错误"}") }
+                }
+            },
+            MoreExecutors.directExecutor(),
+        )
         viewModelScope.launch {
             val cached = withContext(Dispatchers.IO) { repository.cachedTracks() }
             val cachedPc = withContext(Dispatchers.IO) { repository.cachedRemoteTracks() }
@@ -94,23 +156,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun play(track: Track) {
-        val active = player ?: createPlayer()
         val item = PlaybackItem("local:${track.mediaId}", track.title, track.artist, track.uri)
         _uiState.update { it.copy(nowPlaying = item, isPlaying = false, error = null) }
-        active.setMediaItem(MediaItem.fromUri(track.uri))
-        active.prepare()
-        active.play()
+        viewModelScope.launch {
+            val active = playbackController() ?: return@launch
+            active.setMediaItem(mediaItem(item))
+            active.prepare()
+            active.play()
+        }
     }
 
     fun playPc(track: PcTrack) {
         val localPath = track.offlinePath?.takeIf { File(it).exists() }
         val url = localPath?.let { Uri.fromFile(File(it)).toString() } ?: PcSync.streamUrl(app, track.id) ?: return
-        val active = player ?: createPlayer()
         val item = PlaybackItem("pc:${track.id}", track.title, track.artist, url)
         _uiState.update { it.copy(nowPlaying = item, isPlaying = false, error = null) }
-        active.setMediaItem(MediaItem.fromUri(url))
-        active.prepare()
-        active.play()
+        viewModelScope.launch {
+            val active = playbackController() ?: return@launch
+            active.setMediaItem(mediaItem(item))
+            active.prepare()
+            active.play()
+        }
+    }
+
+    private fun mediaItem(item: PlaybackItem): MediaItem =
+        MediaItem.Builder()
+            .setMediaId(item.key)
+            .setUri(item.uri)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(item.title)
+                    .setArtist(item.artist)
+                    .build(),
+            )
+            .build()
+
+    private fun playbackItem(item: MediaItem?): PlaybackItem? {
+        if (item == null) return null
+        return PlaybackItem(
+            key = item.mediaId,
+            title = item.mediaMetadata.title?.toString().orEmpty(),
+            artist = item.mediaMetadata.artist?.toString().orEmpty(),
+            uri = item.localConfiguration?.uri?.toString().orEmpty(),
+        )
+    }
+
+    private suspend fun playbackController(): MediaController? = try {
+        controllerReady.await()
+    } catch (error: Exception) {
+        _uiState.update { it.copy(error = "后台播放服务不可用：${error.message ?: "未知错误"}") }
+        null
     }
 
     fun downloadPc(track: PcTrack) {
@@ -235,6 +330,109 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun renamePcPlaylist(playlistId: String, name: String) {
+        val config = PcPreferences.read(app) ?: return
+        val cleanName = name.trim().take(80)
+        if (cleanName.isEmpty()) {
+            _uiState.update { it.copy(pcError = "歌单名称不能为空") }
+            return
+        }
+        if (_uiState.value.pcPlaylistBusy) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(pcPlaylistBusy = true, pcError = null) }
+            try {
+                val playlists = withContext(Dispatchers.IO) { PcSync.renamePlaylist(config, playlistId, cleanName) }
+                _uiState.update { it.copy(pcPlaylists = playlists, pcPlaylistBusy = false, pcMessage = "歌单已改名为“$cleanName”。") }
+            } catch (error: Exception) {
+                _uiState.update { it.copy(pcPlaylistBusy = false, pcError = error.message ?: "歌单改名失败") }
+            }
+        }
+    }
+
+    fun removeTrackFromPcPlaylist(playlistId: String, songId: String) {
+        val config = PcPreferences.read(app) ?: return
+        if (_uiState.value.pcPlaylistBusy) return
+        val playlist = _uiState.value.pcPlaylists.firstOrNull { it.id == playlistId }
+        val track = _uiState.value.pcTracks.firstOrNull { it.id == songId }
+        viewModelScope.launch {
+            _uiState.update { it.copy(pcPlaylistBusy = true, pcError = null) }
+            try {
+                val playlists = withContext(Dispatchers.IO) { PcSync.removeSongFromPlaylist(config, playlistId, songId) }
+                _uiState.update {
+                    it.copy(
+                        pcPlaylists = playlists,
+                        pcPlaylistBusy = false,
+                        pcMessage = "已将“${track?.title ?: "歌曲"}”移出歌单“${playlist?.name ?: ""}”。",
+                    )
+                }
+            } catch (error: Exception) {
+                _uiState.update { it.copy(pcPlaylistBusy = false, pcError = error.message ?: "移出歌曲失败") }
+            }
+        }
+    }
+
+    fun deletePcPlaylist(playlistId: String) {
+        val config = PcPreferences.read(app) ?: return
+        if (_uiState.value.pcPlaylistBusy) return
+        val name = _uiState.value.pcPlaylists.firstOrNull { it.id == playlistId }?.name ?: "歌单"
+        viewModelScope.launch {
+            _uiState.update { it.copy(pcPlaylistBusy = true, pcError = null) }
+            try {
+                val playlists = withContext(Dispatchers.IO) { PcSync.deletePlaylist(config, playlistId) }
+                _uiState.update { it.copy(pcPlaylists = playlists, pcPlaylistBusy = false, pcMessage = "已删除歌单“$name”。") }
+            } catch (error: Exception) {
+                _uiState.update { it.copy(pcPlaylistBusy = false, pcError = error.message ?: "删除歌单失败") }
+            }
+        }
+    }
+
+    fun loadOnlinePlaylists(force: Boolean = false) {
+        val config = PcPreferences.read(app)
+        if (config == null) {
+            _uiState.update { it.copy(onlineError = "请先在“PC 主库”页连接 PC 主库，再读取在线歌单。") }
+            return
+        }
+        if (_uiState.value.onlinePlaylistsLoading || (_uiState.value.onlinePlaylistsLoaded && !force)) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(onlinePlaylistsLoading = true, onlineError = null) }
+            val collected = ArrayList<OnlinePlaylistSummary>()
+            val errors = ArrayList<String>()
+            for ((provider, label) in listOf("qq" to "QQ 音乐", "netease" to "网易云音乐")) {
+                try {
+                    collected += withContext(Dispatchers.IO) { PcSync.fetchOnlinePlaylists(config, provider) }
+                } catch (error: Exception) {
+                    errors += "$label：${error.message ?: "读取失败"}"
+                }
+            }
+            _uiState.update {
+                it.copy(
+                    onlinePlaylists = collected,
+                    onlinePlaylistsLoaded = true,
+                    onlinePlaylistsLoading = false,
+                    onlineError = errors.joinToString("\n").ifEmpty { null },
+                )
+            }
+        }
+    }
+
+    fun openOnlinePlaylist(playlist: OnlinePlaylistSummary) {
+        val config = PcPreferences.read(app) ?: return
+        if (_uiState.value.onlineDetailLoading) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(onlineDetail = null, onlineDetailLoading = true, onlineError = null) }
+            try {
+                val detail = withContext(Dispatchers.IO) { PcSync.fetchOnlinePlaylist(config, playlist.provider, playlist.id) }
+                _uiState.update { it.copy(onlineDetail = detail, onlineDetailLoading = false) }
+            } catch (error: Exception) {
+                _uiState.update { it.copy(onlineDetailLoading = false, onlineError = error.message ?: "读取歌单歌曲失败") }
+            }
+        }
+    }
+
+    fun closeOnlinePlaylist() {
+        _uiState.update { it.copy(onlineDetail = null, onlineDetailLoading = false, onlineError = null) }
+    }
+
     fun uploadLocal(track: Track) {
         val config = PcPreferences.read(app)
         if (config == null) {
@@ -261,26 +459,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-    }
-
-    private fun createPlayer(): ExoPlayer {
-        val created = ExoPlayer.Builder(getApplication()).build()
-        created.addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                _uiState.update { it.copy(isPlaying = isPlaying) }
-            }
-
-            override fun onPlayerError(error: PlaybackException) {
-                _uiState.update {
-                    it.copy(
-                        isPlaying = false,
-                        error = "播放“${it.nowPlaying?.title ?: "未知歌曲"}”失败：${error.message ?: error.errorCodeName}",
-                    )
-                }
-            }
-        })
-        player = created
-        return created
     }
 
     fun connectPc(serverInput: String, usernameInput: String, password: String) {
@@ -346,23 +524,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         PcPreferences.clear(app)
         PcSyncWorker.cancel(app)
         _uiState.update {
-            it.copy(pcConfigured = false, pcServer = "", pcTracks = emptyList(), pcPlaylists = emptyList(), pcError = null, pcMessage = "已断开 PC 主库；本机音乐库不受影响。", pcLastSync = 0, pcDownloading = emptySet(), pcBulkRunning = false, pcStarUpdating = emptySet(), pcPlaylistBusy = false)
+            it.copy(
+                pcConfigured = false,
+                pcServer = "",
+                pcTracks = emptyList(),
+                pcPlaylists = emptyList(),
+                pcError = null,
+                pcMessage = "已断开 PC 主库；本机音乐库不受影响。",
+                pcLastSync = 0,
+                pcDownloading = emptySet(),
+                pcBulkRunning = false,
+                pcStarUpdating = emptySet(),
+                pcPlaylistBusy = false,
+                onlinePlaylists = emptyList(),
+                onlinePlaylistsLoaded = false,
+                onlinePlaylistsLoading = false,
+                onlineDetail = null,
+                onlineDetailLoading = false,
+                onlineError = null,
+            )
         }
     }
 
     fun togglePlayback() {
-        val active = player ?: return
-        if (active.isPlaying) {
-            active.pause()
-        } else {
-            if (active.playbackState == Player.STATE_ENDED) active.seekTo(0)
-            active.play()
+        viewModelScope.launch {
+            val active = playbackController() ?: return@launch
+            if (active.isPlaying) {
+                active.pause()
+            } else {
+                if (active.playbackState == Player.STATE_ENDED) active.seekTo(0)
+                active.play()
+            }
         }
     }
 
     override fun onCleared() {
-        player?.release()
-        player = null
+        MediaController.releaseFuture(controllerFuture)
+        controller = null
         super.onCleared()
     }
 }

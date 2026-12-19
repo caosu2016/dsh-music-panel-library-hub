@@ -22,9 +22,17 @@
 
 ## 还不能算已验证
 
-- 真实 Redmi Turbo 4 / HyperOS 3 设备、真实 Wi‑Fi 路由器与 Windows 防火墙入站规则。
+- 0.7.0 此前已通过真实 Redmi 手机 Wi‑Fi 接入反馈；0.9.0 的真实 Redmi/HyperOS 3 与真实 Wi‑Fi 防火墙尚未复核。
 - WorkManager 每 12 小时任务是否跨重启按时触发（只确认 APK 内含周期任务并成功创建 WorkManager 数据库）。
-- 应用切到后台/划掉后的持续播放：当前是页面进程内 ExoPlayer，尚无 MediaSessionService 前台通知。
+- 应用划掉任务后的持续播放：0.9.0 已实现 MediaSessionService/onTaskRemoved，但模拟器只实际验证了 Home、锁屏、屏幕关闭和媒体键。
 - 新增唯一手机音频的完整清理后验证（本次上传的是已有曲目的副本，删除测试副本后恢复）。
-- 歌单改名、删除、移出歌曲 UI。
+- 0.9.0 已补歌单改名、删除、移出歌曲 UI，见下方验证记录。
 
+## 0.9.0 补充验证（2026-12-19，同一 Android 16 模拟器）
+
+- **MediaSession 后台播放**：点本机 `wukong` 后 `dumpsys media_session` 显示 `PLAYING`，存在前台 `FOREGROUND_SERVICE` 媒体通知与暂停/上一项 PendingIntent；`dumpsys audio` 显示本应用持有 `USAGE_MEDIA/CONTENT_TYPE_MUSIC` 音频焦点。
+- **后台与屏幕关闭**：按 Home 后仍 `PLAYING`，3 秒后位置继续推进；`dumpsys power` 显示 `Asleep` 时播放器仍 `PLAYING`，通过 `cmd media_session dispatch pause` 可暂停。亮屏状态下通过系统媒体播放/暂停键切换 `PLAYING ↔ PAUSED`。通过系统媒体键发出的播放/暂停可用，屏幕关闭时直接用 input keyevent 未作为可靠验收依据。
+- **歌单管理**：临时歌单 `StableTestPlaylist` → UI 改名 `StableTestPlaylist_Renamed` → 服务端确认 → UI“移出”后歌单 0 首 → UI 两次确认删除 → 服务端仅剩用户的歌单 `1`。移出接口发现并修复：Navidrome 0.65 忽略 `songIdToRemove`，改用有序 `songIndexToRemove`，修复后的最终 0.9.0 APK 重新安装并复测成功。
+- **在线歌单读取**：真账号数据经 PC 服务返回 QQ 音乐 5 个歌单、网易云音乐 4 个歌单；Android「在线歌单」页显示账号歌单。打开 QQ“新建歌单”显示 7 首歌曲；点击“原页面”打开浏览器 QQ 音乐页面，返回 App 正常。未把 Cookie 写入手机返回数据。
+- **备份恢复**：`backup-music-hub.ps1` 备份 17 个文件、52,244,606 字节，清单 SHA‑256 全部匹配；独立目录/端口 4535 恢复后 `ping`、3 首歌曲、歌单、收藏、FLAC `206` 范围流均与活动库一致。随后删除演练目录和进程。
+- 备份清单不含 `manifest.tsv` 自身和 `backup-info.json`；恢复后的管理员登录可沿用原密码。在线歌单当前是账号实时读取，未做“把未收藏歌曲下载/导入成 Navidrome 歌单”的版权文件获取。

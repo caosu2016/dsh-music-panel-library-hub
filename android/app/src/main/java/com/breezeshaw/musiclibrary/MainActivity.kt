@@ -61,6 +61,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.breezeshaw.musiclibrary.data.LibraryStats
+import com.breezeshaw.musiclibrary.data.OnlinePlaylistSummary
 import com.breezeshaw.musiclibrary.data.PcTrack
 import com.breezeshaw.musiclibrary.data.Track
 import com.breezeshaw.musiclibrary.data.stats
@@ -108,6 +109,12 @@ class MainActivity : ComponentActivity() {
                     onUploadLocal = viewModel::uploadLocal,
                     onAddToPcPlaylist = viewModel::addTrackToPcPlaylist,
                     onCreatePcPlaylistWithTrack = viewModel::createPcPlaylistWithTrack,
+                    onRenamePcPlaylist = viewModel::renamePcPlaylist,
+                    onRemoveFromPcPlaylist = viewModel::removeTrackFromPcPlaylist,
+                    onDeletePcPlaylist = viewModel::deletePcPlaylist,
+                    onRefreshOnline = { viewModel.loadOnlinePlaylists(true) },
+                    onOpenOnlinePlaylist = viewModel::openOnlinePlaylist,
+                    onCloseOnlinePlaylist = viewModel::closeOnlinePlaylist,
                     onTogglePlayback = viewModel::togglePlayback,
                 )
             }
@@ -133,11 +140,20 @@ private fun LibraryScreen(
     onUploadLocal: (Track) -> Unit,
     onAddToPcPlaylist: (com.breezeshaw.musiclibrary.data.PcPlaylist, PcTrack) -> Unit,
     onCreatePcPlaylistWithTrack: (String, PcTrack) -> Unit,
+    onRenamePcPlaylist: (String, String) -> Unit,
+    onRemoveFromPcPlaylist: (String, String) -> Unit,
+    onDeletePcPlaylist: (String) -> Unit,
+    onRefreshOnline: () -> Unit,
+    onOpenOnlinePlaylist: (OnlinePlaylistSummary) -> Unit,
+    onCloseOnlinePlaylist: () -> Unit,
     onTogglePlayback: () -> Unit,
 ) {
     val stats = remember(state.tracks) { state.tracks.stats() }
     var query by rememberSaveable { mutableStateOf("") }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(selectedTab, state.pcConfigured) {
+        if (selectedTab == 2 && state.pcConfigured) onRefreshOnline()
+    }
     val filtered = remember(state.tracks, query) {
         val needle = query.trim()
         if (needle.isEmpty()) state.tracks else state.tracks.filter {
@@ -161,9 +177,13 @@ private fun LibraryScreen(
                         TextButton(onClick = onRefresh, enabled = hasPermission && !state.isScanning) {
                             Text(if (state.isScanning) "扫描中…" else "重新扫描")
                         }
-                    } else if (state.pcConfigured) {
+                    } else if (selectedTab == 1 && state.pcConfigured) {
                         TextButton(onClick = onSyncPc, enabled = !state.pcBusy) {
                             Text(if (state.pcBusy) "同步中…" else "立即同步")
+                        }
+                    } else if (selectedTab == 2) {
+                        TextButton(onClick = onRefreshOnline, enabled = state.pcConfigured && !state.onlinePlaylistsLoading) {
+                            Text(if (state.onlinePlaylistsLoading) "读取中…" else "刷新歌单")
                         }
                     }
                 },
@@ -184,6 +204,17 @@ private fun LibraryScreen(
             TabRow(selectedTabIndex = selectedTab) {
                 Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("本机曲库") })
                 Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("PC 主库") })
+                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("在线歌单") })
+            }
+            if (selectedTab == 2) {
+                OnlinePlaylistTab(
+                    state = state,
+                    onRefresh = onRefreshOnline,
+                    onOpenPlaylist = onOpenOnlinePlaylist,
+                    onClosePlaylist = onCloseOnlinePlaylist,
+                    onPlayPc = onPlayPc,
+                )
+                return@Column
             }
             if (selectedTab == 1) {
                 PcLibraryTab(
@@ -197,6 +228,9 @@ private fun LibraryScreen(
                     onToggleStar = onTogglePcStar,
                     onAddToPlaylist = onAddToPcPlaylist,
                     onCreatePlaylistWithTrack = onCreatePcPlaylistWithTrack,
+                    onRenamePlaylist = onRenamePcPlaylist,
+                    onRemovePlaylistSong = onRemoveFromPcPlaylist,
+                    onDeletePlaylist = onDeletePcPlaylist,
                 )
                 return@Column
             }
