@@ -35,7 +35,7 @@ Android「拾音库」0.10.0
 
 - 4533 Navidrome 是本地库的稳定数据源，DSH 关闭时 Android 的同步、下载、收藏、本地歌单仍然可用。
 - DSH 运行时，4534 Hub 才可用；因此上传、在线账号歌单读取与导入需要 DSH 在运行。
-- 旧 `pc/upload-server.mjs` / `online-playlists*.mjs` 放在 `pc/legacy/`，只作回退参考，不参与启动。
+- 旧 `pc/legacy/upload-server.mjs` / `online-playlists*.mjs` 只作回退参考，不参与启动。
 
 ## PC 端选型
 
