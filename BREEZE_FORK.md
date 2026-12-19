@@ -33,6 +33,11 @@ not present in this local snapshot; the complete upstream runtime, including
 the original bundled client, is present. Do not mistake this for a GitHub
 fork with shared history.
 
+The code is published for private management at
+`caosu2016/dsh-music-panel-breeze` on GitHub via the existing SSH alias
+`dsh-github`. It is a new repository initialized from the source snapshot, not
+a GitHub "Fork" of the upstream repository.
+
 ## Local install
 
 The local bundle is `dsh-music-panel-breeze` version `0.51.1-breeze.1`, a local
