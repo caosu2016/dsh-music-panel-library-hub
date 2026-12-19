@@ -48,6 +48,14 @@ function cleanText(value, max = 500) {
   return String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max)
 }
 
+/** Keep provider failures useful without echoing cookie/token-like values to the phone. */
+function safeError(value) {
+  return cleanText(value || 'Library Hub 请求失败', 500)
+    .replace(/MUSIC_[A-Z_]+=[^;,\s]+/gi, 'MUSIC_TOKEN=[redacted]')
+    .replace(/(cookie|token|uin|skey|p_skey|qm_keyst|qqmusic_key)=([^&\s;,]+)/gi, '$1=[redacted]')
+    .replace(/[0-9a-f]{64,}/gi, '[redacted]')
+}
+
 /**
  * @param {unknown} raw
  */
@@ -401,7 +409,7 @@ export function createLibraryHub(options) {
       return sendJson(response, 404, { ok: false, error: 'Not found' })
     } catch (error) {
       log?.warn?.('Hub 请求失败', { error: String(error?.message || error), path: request.url?.split('?')[0] || '' })
-      return sendJson(response, 502, { ok: false, error: cleanText(error?.message || 'Library Hub 请求失败', 500) })
+      return sendJson(response, 502, { ok: false, error: safeError(error?.message) })
     }
   }
 
