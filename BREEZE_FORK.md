@@ -60,3 +60,6 @@ companion service so existing Android clients do not need a new server URL:
 - Real signed-in account reads, upload/rescan, local match + Navidrome playlist
   creation and the Android 0.10.0 UI path were exercised. Test playlists/files
   were removed afterwards.
+- DSH was actually restarted on 2026-12-19; the new DSH process loaded the fork
+  automatically and the Hub served authenticated QQ (5) and NetEase (4)
+  playlists again.
