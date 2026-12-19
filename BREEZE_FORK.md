@@ -34,7 +34,7 @@ the original bundled client, is present. Do not mistake this for a GitHub
 fork with shared history.
 
 The code is published for private management at
-`caosu2016/dsh-music-panel-breeze` on GitHub via the existing SSH alias
+`caosu2016/dsh-music-panel-library-hub` on GitHub via the existing SSH alias
 `dsh-github`. It is a new repository initialized from the source snapshot, not
 a GitHub "Fork" of the upstream repository.
 
