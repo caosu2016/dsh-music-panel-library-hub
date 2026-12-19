@@ -56,7 +56,7 @@ SHA-256：`AF5C393A91213B80FDEB0D3EF6D5F9C3438E6D6B289E58849C59D1F6D2D8EA12`
 - `node --test test/host/library-hub.test.mjs`：4 项通过（文件名校验、配置、保守匹配、认证/监听生命周期）。
 - 0.9.0 的 MediaSession 后台播放、熄屏/Home、媒体键、歌单完整管理、备份恢复见 [模拟器验证记录](docs/emulator-validation.md)。
 - 用户已反馈 0.7.0 在真实 Redmi 手机上经 Wi‑Fi 接入试用无问题；0.10.0 尚未在真机复核。
-- DSH 重启后的自动加载尚未实际重启验证（当前 bundle 是热加载生效的）。
+- 2026-12-19 23:00 DSH 实际重启后验证：新 DSH 进程 PID 8292 自动加载 fork，4534 `/health` 正常；重启后真实 QQ 5 个、网易云 4 个歌单仍可读取。Navidrome 不由 DSH 托管，重启 DSH 后已通过登录启动快捷方式重新拉起 4533（PID 10764）。
 
 ## 备份与恢复
 
