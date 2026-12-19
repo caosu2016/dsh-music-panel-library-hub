@@ -53,6 +53,8 @@ Android「拾音库」0.10.0
 - 同步用 WorkManager `NetworkType.UNMETERED`，间隔 12h、flex 1h；应用内可立即同步。
 - 在线歌单：Android 调用 PC 插件的已认证 API 获取实时列表与详情；未匹配到本地曲目的歌曲仅显示“原页面”，不承诺安卓内取流。
 - `POST /online/import`：服务端按 NFKC+去标点的标题精确匹配、歌手token兼容匹配；仅把本地匹配曲目写入新 Navidrome 歌单。未匹配项目返回数量与标题供手机提示。不会下载在线平台音频。
+- 0.10.1 的“本机默认连接”由 `android/local.properties`（已 gitignore）的 `shiyinku.pc.server/username/password` 提供，Gradle 生成 `BuildConfig.DEFAULT_PC_*` 编入 APK；源码库不保存密码。APK 因此含有可提取的明文凭据，只供本人使用。
+- Navidrome 的 `D:\AndroidDev\navidrome\navidrome.toml` 设置 `DefaultLanguage = "zh-Hans"`，主库 Web 界面使用简体中文。
 
 ## 风险记录
 

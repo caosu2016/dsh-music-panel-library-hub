@@ -319,9 +319,9 @@ private fun AddToPlaylistDialog(
 
 @Composable
 private fun ConnectPcForm(state: LibraryUiState, onConnectPc: (String, String, String) -> Unit) {
-    var server by rememberSaveable { mutableStateOf("") }
-    var username by rememberSaveable { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var server by rememberSaveable { mutableStateOf(BuildConfig.DEFAULT_PC_SERVER) }
+    var username by rememberSaveable { mutableStateOf(BuildConfig.DEFAULT_PC_USERNAME) }
+    var password by remember { mutableStateOf(BuildConfig.DEFAULT_PC_PASSWORD) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -331,7 +331,7 @@ private fun ConnectPcForm(state: LibraryUiState, onConnectPc: (String, String, S
         Text("连接 PC 主库", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         Text(
-            "在 PC 上运行 Navidrome/Subsonic 后，填入它的局域网地址。仅连接家庭 Wi‑Fi 时同步，不需要公网地址。用户名和密码只保存在本机应用私有目录。",
+            "在 PC 上运行 Navidrome/Subsonic 后，填入它的局域网地址。本 APK 已预填此 PC 的默认地址和账号，通常直接点“连接并同步”即可；登录后只在这一台手机保存。",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

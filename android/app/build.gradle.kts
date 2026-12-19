@@ -1,10 +1,20 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// Private default connection values for this user's build. They live in the
+// git-ignored local.properties and are compiled into this APK only as a
+// convenience; source control never contains the password.
+val localBuildProperties = Properties()
+rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { localBuildProperties.load(it) }
+fun privateBuildValue(name: String): String = localBuildProperties.getProperty(name).orEmpty().trim()
+fun quotedBuildValue(value: String): String =
+    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r") + "\""
 
 android {
     namespace = "com.breezeshaw.musiclibrary"
@@ -14,8 +24,11 @@ android {
         applicationId = "com.breezeshaw.musiclibrary"
         minSdk = 29
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.10.0"
+        versionCode = 11
+        versionName = "0.10.1"
+        buildConfigField("String", "DEFAULT_PC_SERVER", quotedBuildValue(privateBuildValue("shiyinku.pc.server")))
+        buildConfigField("String", "DEFAULT_PC_USERNAME", quotedBuildValue(privateBuildValue("shiyinku.pc.username")))
+        buildConfigField("String", "DEFAULT_PC_PASSWORD", quotedBuildValue(privateBuildValue("shiyinku.pc.password")))
     }
 
     buildTypes {

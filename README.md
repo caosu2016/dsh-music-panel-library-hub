@@ -30,10 +30,10 @@ Android「拾音库」0.10.0：本机库、PC 库、离线下载、上传、歌�
 - Hub 配置：`C:\Users\BreezeShaw\.dsh\music\library-hub.json`（`enabled`、`host`、`port`、`inbox`、`maxBytes`；不含平台 Cookie 和管理员密码）
 - 本地 git 快照从已安装的 v0.51.1 npm 包初始化；上游完整历史/归档因网络中断没有一并拉取。已推送到新建 GitHub 仓库 `caosu2016/dsh-music-panel-library-hub`
 
-## Android 0.10.0
+## Android 0.10.1
 
-APK：[dist/shiyinku-0.10.0-debug.apk](dist/shiyinku-0.10.0-debug.apk)  
-SHA-256：`AF5C393A91213B80FDEB0D3EF6D5F9C3438E6D6B289E58849C59D1F6D2D8EA12`
+APK：[dist/shiyinku-0.10.1-debug.apk](dist/shiyinku-0.10.1-debug.apk)  
+SHA-256：`BECC1925374CBB29E08D49354753DF69A0892009E0665AB22182B82978815763`
 
 功能：
 
@@ -43,6 +43,9 @@ SHA-256：`AF5C393A91213B80FDEB0D3EF6D5F9C3438E6D6B289E58849C59D1F6D2D8EA12`
 - 「在线歌单」读取 QQ 音乐、网易云已登录账号的歌单；已收录到 PC 的歌曲可本地播放，其余可打开原平台页面。
 - **0.10.0 新功能**：在线歌单详情点“导入为 PC 本地歌单”。插件将歌单与 Navidrome 曲库按规范化标题 + 兼容歌手保守匹配，创建新的本地歌单；未匹配歌曲只在结果中报告，不下载平台音频、不修改原在线歌单。
 - 用户名密码仍明文本地保存于应用私有 SharedPreferences，局域网 HTTP 仅适合自用网络。
+- **0.10.1**：首次连接表单默认填入本机地址 `http://192.168.1.4:4533`、`admin` 和密码；这些值来自被 git 忽略的 `android/local.properties`，通过 `BuildConfig.DEFAULT_PC_*` 在构建时封装进 APK，仓库源码不保存密码。打开“PC 主库”页后直接点“连接并同步”即可。
+
+**密码封装风险**：0.10.1 APK 内含可提取的明文连接密码，只适合本人私有分发，不要上传到公开仓库或分享给他人。
 
 ## 验证状态（2026-12-19）
 
@@ -57,6 +60,8 @@ SHA-256：`AF5C393A91213B80FDEB0D3EF6D5F9C3438E6D6B289E58849C59D1F6D2D8EA12`
 - 0.9.0 的 MediaSession 后台播放、熄屏/Home、媒体键、歌单完整管理、备份恢复见 [模拟器验证记录](docs/emulator-validation.md)。
 - 用户已反馈 0.7.0 在真实 Redmi 手机上经 Wi‑Fi 接入试用无问题；0.10.0 尚未在真机复核。
 - 2026-12-19 23:00 DSH 实际重启后验证：新 DSH 进程 PID 8292 自动加载 fork，4534 `/health` 正常；重启后真实 QQ 5 个、网易云 4 个歌单仍可读取。Navidrome 不由 DSH 托管，重启 DSH 后已通过登录启动快捷方式重新拉起 4533（PID 10764）。
+- 2026-12-20：Navidrome 主库 Web 管理界面默认语言设为 `zh-Hans`；在真实浏览器登录后检查到“专辑 / 最近加入 / 歌曲 / 歌单 / 个人 / 语言：简体中文”等中文界面，刷新后保持中文。`Theme`、`Date Format` 等上游未翻译的少数标签仍显示英文。
+- 2026-12-20：构建 `0.10.1` 时校验生成的 `BuildConfig` 已包含预填的地址、用户名和密码；APK 元数据为 versionCode 11 / versionName 0.10.1。尚未在真机安装这个新构建。
 
 ## 备份与恢复
 
