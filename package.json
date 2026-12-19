@@ -1,0 +1,121 @@
+{
+  "name": "dsh-music-panel",
+  "version": "0.51.1",
+  "type": "module",
+  "description": "Local + online music player for DSH: NetEase/QQ/KuGou/Navidrome, lyrics, cache, EBU R128, 10-band EQ + AutoEQ, smart crossfade, in-list search. · DSH 本地与在线音乐插件：四大在线平台、歌词、缓存、音量均衡、10 段均衡器与 AutoEQ、智能过渡、列表内搜索。",
+  "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Aliboder/dsh-music-panel.git"
+  },
+  "homepage": "https://github.com/Aliboder/dsh-music-panel#readme",
+  "bugs": {
+    "url": "https://github.com/Aliboder/dsh-music-panel/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "cordis",
+    "music",
+    "player",
+    "audio",
+    "equalizer",
+    "autoeq",
+    "navidrome",
+    "crossfade"
+  ],
+  "scripts": {
+    "build": "node scripts/build-client.mjs",
+    "verify:release": "node scripts/verify-release.mjs",
+    "build:audio": "node scripts/build-audio.mjs",
+    "build:profile": "node scripts/build-profile.mjs",
+    "build:folia": "node scripts/build-folia-tw.mjs && node scripts/build-pendolo.mjs && node scripts/build-backgrounds.mjs && node scripts/build-styles.mjs",
+    "build:folia-tw": "node scripts/build-folia-tw.mjs",
+    "build:kugou": "node scripts/build-kugou-folia.mjs",
+    "build:folia-sources": "node scripts/build-folia-source.mjs",
+    "import:autoeq": "node scripts/import-autoeq.mjs",
+    "test": "node test/host/config.test.mjs && node test/host/boot-order.test.mjs && node test/host/meta.test.mjs && node test/host/library.test.mjs && node test/host/routes.test.mjs && node test/host/lyrics.test.mjs && node test/host/lyric-state.test.mjs && node test/client/lyric-loader.test.mjs && node test/client/lyrics-folia.test.mjs && node test/host/lyrics-write.test.mjs && node test/host/tags.test.mjs && node test/host/online.test.mjs && node test/host/hifi-installer-watchdog.test.mjs && node test/host/hifi-install-help.test.mjs && node test/host/qq-radio-card.test.mjs && node test/host/explore.test.mjs && node test/host/kugou-albums.test.mjs && node test/host/folia-capability-parity.test.mjs && node test/host/kugou-folia-bundle.test.mjs && node test/host/kugou-folia-mapping.test.mjs && node test/host/bodian-folia-bundle.test.mjs && node test/host/bodian-folia-source.test.mjs && node test/host/qishui-folia-source.test.mjs && node test/host/qishui-seo-playback.test.mjs && node test/host/qq-folia-source.test.mjs && node test/host/netease-folia-source.test.mjs && node test/host/netease-podcasts.test.mjs && node test/host/folia-mirror.test.mjs && node test/host/lyrics-folia-bundle.test.mjs && node test/host/lyrics-source-conversion.test.mjs && node test/host/folia-bridge.test.mjs && node test/host/online-capabilities.test.mjs && node test/host/online-providers-guest.test.mjs && node test/client/online-guest-ui.test.mjs && node test/client/composer-lyric-spacing.test.mjs && node test/host/playlists.test.mjs && node test/host/favorites.test.mjs && node test/host/stats.test.mjs && node test/host/diagnostics.test.mjs && node test/host/control-routes.test.mjs && node test/host/account-expiry.test.mjs && node test/host/http-headers.test.mjs && node test/client/playing-sync.test.mjs && node test/client/media-session.test.mjs && node test/host/playback.test.mjs && node test/host/update-check.test.mjs && node test/client/style.test.mjs && node test/client/client-chunks.test.mjs && node test/client/client.smoke.test.mjs && node test/client/panel.render.test.mjs && node test/client/player-card.test.mjs && node test/client/sheet-pages.test.mjs && node test/client/card-moves.test.mjs && node test/client/style-random.test.mjs && node test/client/lyric-match-dialog.test.mjs && node test/client/online-add-to-playlist.test.mjs && node test/client/online-song-key.test.mjs && node test/client/lyric-segmentation.test.mjs && node test/host/trash.test.mjs && node test/client/theme.test.mjs && node test/client/gallery.test.mjs && node test/client/gallery.render.test.mjs && node test/client/brand-link.test.mjs && node test/client/card-height.test.mjs && node test/client/preview-clock.test.mjs && node test/client/look-reset.test.mjs && node test/client/online-refresh-notice.test.mjs && node test/client/viewbar-selection.test.mjs && node test/client/install-defaults.test.mjs && node test/client/lyric-offset-persist.test.mjs && node test/client/composer-lyrics-layout.test.mjs && node test/client/volume-control.test.mjs && node test/client/ambient-lyrics.test.mjs && node test/client/mse-fallback.test.mjs && node test/client/eq-headphone-presets.test.mjs && node test/client/search-enter-history.test.mjs && node test/client/contact-dialog.test.mjs && node test/client/eq.test.mjs && node test/client/audio-graph.test.mjs && node test/client/audio-folia.test.mjs && node test/client/folia-graph.test.mjs && node test/client/folia-transport.test.mjs && node test/client/player-folia-wiring.test.mjs && node test/client/player-folia-runtime.test.mjs && node test/host/eq-presets.test.mjs && node test/client/playback-neighbors.test.mjs && node test/client/crossfade.test.mjs && node test/client/transition.test.mjs && node test/client/in-view-search.test.mjs && node test/host/json-store.test.mjs && node test/host/url-safety.test.mjs && node test/integration/package-exports.test.mjs && node test/client/wave-color.test.mjs && node test/host/control.test.mjs && node test/host/navidrome.test.mjs && node test/host/navidrome-routes.test.mjs && node test/client/panel.hooks.test.mjs && node test/client/panel.album-open.test.mjs && node test/client/panel.cover.test.mjs && node test/host/core.test.mjs && node test/host/sources.test.mjs && node test/client/online-playlist.test.mjs && node test/host/login.test.mjs && node test/host/rank-shape.test.mjs && node test/host/catalog-channels.test.mjs && node test/host/provider-store.test.mjs && node test/host/online-failure.test.mjs && node test/host/song-registry.test.mjs && node test/host/song-vip.test.mjs && node test/host/lyrics-match.test.mjs && node test/host/lyrics-sources.test.mjs && node test/host/media-cache.test.mjs && node test/host/lyrics-match-service.test.mjs && node test/host/navidrome-gain.test.mjs && node test/client/volume-balance.test.mjs && node test/client/volume-balance-parity.test.mjs && node test/client/volume-balance-records.test.mjs && node test/client/profile.test.mjs && node test/client/automix-profile.test.mjs && node test/integration/runtime.test.mjs && node test/integration/online-size-header.test.mjs && node test/client/folia-pendolo.test.mjs && node test/client/folia-backgrounds.test.mjs && node test/client/folia-styles.test.mjs && node test/client/folia-audio.test.mjs && node test/client/folia-local-theme.test.mjs && node test/host/best-lyric-route.test.mjs && node test/host/plugin-data.test.mjs && node test/host/storage.test.mjs && node test/client/audio-quality.test.mjs && node test/client/settings-data.test.mjs && node test/client/lyric-settings.test.mjs && node test/client/storage-settings.test.mjs && node test/client/playback-settings.test.mjs && node test/client/playback-internals.test.mjs && node test/client/replay-gain-modes.test.mjs && node test/host/online-stream-fallback.test.mjs && node test/host/audio-focus.test.mjs && node test/client/online-stream-errors.test.mjs && node test/client/track-details.test.mjs && node test/client/control-drainer.test.mjs && node test/client/player-chrome.test.mjs && node test/client/style-thumbs.test.mjs && node test/client/hifi-routing.test.mjs && node test/host/lyrics-view.test.mjs && node test/host/data-clear.test.mjs && node test/host/report-gate.test.mjs && node test/host/folia-capabilities.test.mjs && node test/host/folia-bridge-state.test.mjs && node test/host/stream-cache.test.mjs && node test/host/stream-quality.test.mjs && node test/host/folia-playlist-addable.test.mjs && node test/client/locate-source-playlist.test.mjs && node test/client/online-stats-guard.test.mjs && node test/client/performance-runtime.test.mjs && node test/client/queue-panel-actions.test.mjs && node test/client/now-playing-lyric-text.test.mjs && node test/client/gain-ramp.test.mjs && node test/client/mse-format.test.mjs && node test/client/online-source-plan.test.mjs && node test/client/now-playing-lyric-sources.test.mjs && node test/client/player-sandbox.test.mjs && node test/client/online-failure-policy.test.mjs && node test/client/queue-ops.test.mjs && node test/client/loudness-math.test.mjs && node test/client/gain-policy.test.mjs && node test/client/lyrics-loader-urls.test.mjs && node test/client/playback-state.test.mjs && node test/client/output.test.mjs && node test/client/stream-failure-text.test.mjs",
+    "check": "node scripts/check-folia-mirror.mjs && node scripts/build-folia-tw.mjs --check && node scripts/check-folia-base.mjs && node scripts/build-login-folia.mjs --check && node scripts/build-login-panel.mjs --check && node scripts/check-syntax.mjs && node scripts/check-manifest.mjs && node scripts/check-freevars.mjs && node scripts/check-endpoints.mjs && node scripts/check-i18n-keys.mjs && node scripts/build-audio.mjs --check && node scripts/build-profile.mjs --check && node scripts/build-kugou-folia.mjs --check && node scripts/build-folia-source.mjs --check && node scripts/build-console-log.mjs --check && node scripts/build-client.mjs --check",
+    "pack:check": "npm pack --dry-run",
+    "build:lyrics": "node scripts/build-lyrics.mjs",
+    "build:console-log": "node scripts/build-console-log.mjs",
+    "build:icu-folia": "node scripts/build-icu-folia.mjs"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "client.visual.js",
+    "src/host/**/*.js",
+    "src/host/**/*.json",
+    "src/host/**/*.mjs",
+    "src/host/assets/**",
+    "src/host/vendor/**",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "docs/使用详情-英文.md",
+    "docs/使用详情.md",
+    "docs/preview.svg",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "CHANGELOG.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "dependencies": {
+    "@neteasecloudmusicapienhanced/api": "4.41.1",
+    "@yakult-green-tea/qq-music-api": "3.3.9",
+    "axios": "1.21.1",
+    "big-integer": "1.6.52",
+    "bodian-music-api": "0.1.2",
+    "crypto-js": "4.2.0",
+    "dotenv": "16.6.1",
+    "express": "4.22.3",
+    "fflate": "0.8.2",
+    "flac-tagger": "^2.1.0",
+    "framer-motion": "^14.14.0",
+    "music-metadata": "^12.3.4",
+    "node-forge": "1.4.3",
+    "node-id3": "^0.2.9",
+    "opencc-js": "^1.4.2",
+    "pako": "2.2.0",
+    "pinyin-pro": "^3.29.5",
+    "qishui-music-api": "0.2.2",
+    "qrcode": "1.5.4",
+    "safe-decode-uri-component": "1.2.1",
+    "wanakana": "^5.3.1"
+  },
+  "icon": "icon.svg",
+  "devDependencies": {
+    "@applemusic-like-lyrics/ttml": "^1.0.1",
+    "@tailwindcss/cli": "^4.3.5",
+    "@xmldom/xmldom": "^0.9.12",
+    "budoux": "^0.10.3",
+    "esbuild": "^0.28.2",
+    "lucide-react": "^1.73.0",
+    "tailwindcss": "^4.3.5"
+  }
+}
