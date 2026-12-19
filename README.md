@@ -28,7 +28,7 @@ Android「拾音库」0.10.0：本机库、PC 库、离线下载、上传、歌�
 - 基线 commit `286567b`，修改 commit `8cb9ea8`：新增 in-plugin Library Hub、测试与说明
 - 本地 DSH bundle：`dsh-music-panel-breeze@0.51.1-breeze.1`，通过本地链接安装；安装前原版插件和 profile 已备份到 `D:\AndroidDev\dsh-music-panel-backups\original-v0.51.1-20261219-214112`
 - Hub 配置：`C:\Users\BreezeShaw\.dsh\music\library-hub.json`（`enabled`、`host`、`port`、`inbox`、`maxBytes`；不含平台 Cookie 和管理员密码）
-- 本地 git 快照从已安装的 v0.51.1 npm 包初始化；上游完整历史/归档因网络中断没有一并拉取，暂时没有 GitHub remote
+- 本地 git 快照从已安装的 v0.51.1 npm 包初始化；上游完整历史/归档因网络中断没有一并拉取。已推送到新建 GitHub 仓库 `caosu2016/dsh-music-panel-breeze`
 
 ## Android 0.10.0
 

@@ -61,4 +61,4 @@ Android「拾音库」0.10.0
 3. PC 不常开时仅保留离线副本；上传/在线歌单在 DSH 关闭时不可用。
 4. 跨端路径不同：Android content URI vs PC 路径，以 Subsonic ID 关联；离线文件用 remote id 映射。
 5. `.mflac` 等平台加密缓存不解析、不解密、不入库。
-6. 本地 Git 基线来自 npm v0.51.1 包；上游完整历史因下载网络中断未取得，GitHub remote 与推送尚待用户提供。
+6. 本地 Git 基线来自 npm v0.51.1 包；上游完整历史因下载网络中断未取得；本轮已推送到新建 GitHub 仓库 `caosu2016/dsh-music-panel-breeze`。
