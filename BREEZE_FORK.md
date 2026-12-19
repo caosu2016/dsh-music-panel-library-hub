@@ -13,6 +13,9 @@ AGPL-3.0-only like upstream.
     provider runtime;
   - match an online playlist against local Navidrome tracks and create a real
     local Navidrome playlist. Missing tracks are only reported, never downloaded.
+  - authenticated app-update endpoints: `GET /app/latest.json` reads the
+    manifest in `updateDir`, and `GET /app/apk` streams the signed APK with
+    content length/SHA metadata for the Android updater.
 - `index.js`: creates/starts/stops the Hub with the music plugin lifecycle.
 - `client.js` and `client.visual.js`: their generated `__ModuleLoader__.load` registration ids now match the renamed local bundle `dsh-music-panel-breeze` (the rest of the original client is unchanged).
 - `test/host/library-hub.test.mjs`: unit tests for matching, filenames, config,
@@ -51,6 +54,7 @@ The authenticated routes keep the same paths/payloads as the old temporary
 companion service so existing Android clients do not need a new server URL:
 `GET /health`, `GET /online/playlists`, `GET /online/playlist`,
 `POST /online/import`, `POST /upload`.
+Update endpoints: `GET /app/latest.json`, `GET /app/apk`.
 
 ## Verified in this workspace
 

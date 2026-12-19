@@ -68,6 +68,7 @@ export function normalizeHubConfig(raw) {
     host: typeof value.host === 'string' && value.host.trim() !== '' ? value.host.trim() : '0.0.0.0',
     port: Number.isInteger(port) && port >= 0 && port <= 65535 ? port : 4534,
     inbox: typeof value.inbox === 'string' ? value.inbox.trim() : '',
+    updateDir: typeof value.updateDir === 'string' ? value.updateDir.trim() : '',
     maxBytes: Number.isFinite(maxBytes) && maxBytes > 0 ? Math.trunc(maxBytes) : DEFAULT_MAX_BYTES,
   }
 }
@@ -345,6 +346,32 @@ export function createLibraryHub(options) {
     return false
   }
 
+  async function readUpdateManifest() {
+    if (!config.updateDir) throw new Error('library-hub.json 尚未配置 updateDir')
+    const updateRoot = path.resolve(config.updateDir)
+    const raw = JSON.parse(await fsp.readFile(path.join(updateRoot, 'latest.json'), 'utf8'))
+    const versionCode = Number(raw?.versionCode)
+    const versionName = cleanText(raw?.versionName, 80)
+    const sha256 = cleanText(raw?.sha256, 64).toLowerCase()
+    const size = Number(raw?.size)
+    const fileName = path.basename(cleanText(raw?.fileName, 200))
+    if (!Number.isInteger(versionCode) || versionCode <= 0) throw new Error('更新清单缺少有效 versionCode')
+    if (!versionName) throw new Error('更新清单缺少 versionName')
+    if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error('更新清单缺少有效 sha256')
+    if (!Number.isInteger(size) || size <= 0) throw new Error('更新清单缺少有效 size')
+    if (!fileName.toLowerCase().endsWith('.apk') || fileName !== path.basename(fileName)) throw new Error('更新清单文件名无效')
+    return {
+      versionCode,
+      versionName,
+      sha256,
+      size,
+      fileName,
+      notes: cleanText(raw?.notes, 1000),
+      publishedAt: cleanText(raw?.publishedAt, 80),
+      filePath: path.join(updateRoot, fileName),
+    }
+  }
+
   async function handleUpload(request, response, url) {
     const name = safeAudioName(url.searchParams.get('name'))
     if (!name) return sendJson(response, 415, { ok: false, error: 'Unsupported audio filename' })
@@ -397,6 +424,24 @@ export function createLibraryHub(options) {
       if (request.method === 'GET' && url.pathname === '/online/playlist') {
         const provider = String(url.searchParams.get('provider') || '').toLowerCase()
         return sendJson(response, 200, { ok: true, playlist: await onlinePlaylist(provider, String(url.searchParams.get('id') || '')) })
+      }
+      if (request.method === 'GET' && url.pathname === '/app/latest.json') {
+        const update = await readUpdateManifest()
+        delete update.filePath
+        return sendJson(response, 200, { ok: true, ...update })
+      }
+      if (request.method === 'GET' && url.pathname === '/app/apk') {
+        const update = await readUpdateManifest()
+        const stat = await fsp.stat(update.filePath)
+        if (stat.size !== update.size) throw new Error('更新包大小与清单不一致')
+        response.writeHead(200, {
+          'content-type': 'application/vnd.android.package-archive',
+          'content-length': stat.size,
+          'content-disposition': `attachment; filename="${update.fileName}"`,
+          'cache-control': 'no-store',
+        })
+        await pipeline(fs.createReadStream(update.filePath), response)
+        return
       }
       if (request.method === 'POST' && url.pathname === '/online/import') {
         const provider = String(url.searchParams.get('provider') || '').toLowerCase()
