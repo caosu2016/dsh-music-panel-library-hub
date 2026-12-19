@@ -37,6 +37,7 @@ import { createHifiInstaller } from './src/host/services/hifi/installer.js'
 import { createHifiSession } from './src/host/services/hifi/session.js'
 import { createDiagnosticsLog } from './src/host/services/diagnostics/logger.js'
 import { createDiagnosticsReader } from './src/host/services/diagnostics/report.js'
+import { createLibraryHub } from './src/host/hub/library-hub.js'
 
 /** Cordis plugin name. */
 export const name = 'music'
@@ -211,6 +212,19 @@ export function apply(ctx, rawConfig) {
       if (typeof dispose === 'function') dispose()
     }
   })
+
+  // 拾音库手机端 Hub：随本插件启动，使用同一个 providerStore/omni 和 DSH
+  // 进程生命周期。没有启用的 library-hub.json 时不监听任何端口。
+  const libraryHub = createLibraryHub({
+    dir: settings.dir,
+    providerStore,
+    omni,
+    log: diag.child('Music:Hub'),
+  })
+  ctx.effect(() => {
+    void libraryHub.start()
+    return () => { void libraryHub.dispose() }
+  }, 'music: library hub')
 
   // Model-facing control: queue an action the open player panel applies.
   // Tools / systemPrompt are optional services: read them defensively so the

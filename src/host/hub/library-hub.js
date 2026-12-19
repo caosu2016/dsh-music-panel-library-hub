@@ -1,0 +1,457 @@
+/**
+ * Library Hub inside dsh-music-panel.
+ *
+ * The phone already speaks Navidrome/Subsonic for its local library. This
+ * module adds the two PC-side operations Subsonic cannot provide by itself:
+ *   - authenticated audio upload into Navidrome's Inbox + rescan;
+ *   - read the music panel's own signed-in QQ/NetEase playlists and match
+ *     them against local Navidrome tracks to create a local playlist.
+ *
+ * It is started and stopped with the Cordis plugin and shares the provider
+ * store already maintained by the music panel. It is not a separate service.
+ *
+ * @module dsh-music-panel/library-hub
+ */
+
+import http from 'node:http'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+import { Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import { requestJson } from '../providers/navidrome/auth.js'
+
+export const HUB_CONFIG_FILE = 'library-hub.json'
+const TOKEN_SUFFIX = 'breeze-upload-v1'
+const AUDIO_EXTENSIONS = new Set(['.mp3', '.flac', '.m4a', '.aac', '.wav', '.ogg', '.opus', '.ape', '.wma', '.dsf'])
+const PROVIDERS = new Set(['qq', 'netease'])
+const PROVIDER_LABEL = { qq: 'QQ 音乐', netease: '网易云音乐' }
+const DEFAULT_MAX_BYTES = 500 * 1024 * 1024
+
+function sha256Hex(value) {
+  return crypto.createHash('sha256').update(String(value), 'utf8').digest('hex')
+}
+
+function sendJson(response, status, body) {
+  if (response.headersSent) return
+  const data = Buffer.from(JSON.stringify(body), 'utf8')
+  response.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': data.length,
+    'cache-control': 'no-store',
+  })
+  response.end(data)
+}
+
+function cleanText(value, max = 500) {
+  return String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max)
+}
+
+/**
+ * @param {unknown} raw
+ */
+export function normalizeHubConfig(raw) {
+  const value = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  const port = Number(value.port)
+  const maxBytes = Number(value.maxBytes)
+  return {
+    enabled: value.enabled === true,
+    host: typeof value.host === 'string' && value.host.trim() !== '' ? value.host.trim() : '0.0.0.0',
+    port: Number.isInteger(port) && port >= 0 && port <= 65535 ? port : 4534,
+    inbox: typeof value.inbox === 'string' ? value.inbox.trim() : '',
+    maxBytes: Number.isFinite(maxBytes) && maxBytes > 0 ? Math.trunc(maxBytes) : DEFAULT_MAX_BYTES,
+  }
+}
+
+export function safeAudioName(input) {
+  let name = String(input || '').replace(/\\/g, '/')
+  name = name.slice(name.lastIndexOf('/') + 1)
+  name = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/g, '').trim()
+  if (!name || name === '.' || name === '..') name = 'upload.bin'
+  const extension = path.extname(name).toLowerCase()
+  if (!AUDIO_EXTENSIONS.has(extension)) return null
+  const stem = path.basename(name, path.extname(name)).slice(0, 160) || 'audio'
+  return stem + extension
+}
+
+function normalizedMatch(value) {
+  return String(value ?? '').normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '')
+}
+
+function artistMatches(localArtist, onlineArtist) {
+  const local = normalizedMatch(localArtist)
+  if (!local) return false
+  const whole = normalizedMatch(onlineArtist)
+  if (whole && (local === whole || local.includes(whole) || whole.includes(local))) return true
+  return String(onlineArtist ?? '')
+    .split(/[&/,;、]+/)
+    .map(normalizedMatch)
+    .filter((token) => token.length >= 2)
+    .some((token) => local.includes(token) || token.includes(local))
+}
+
+/**
+ * Conservative local matching: exact normalised title + compatible artist.
+ * Never guesses a remix/live version from a similar title, and never downloads
+ * audio from an online platform.
+ */
+export function matchLocalSongs(onlineSongs, localSongs) {
+  const matched = []
+  const unmatched = []
+  const used = new Set()
+  for (const song of onlineSongs) {
+    const title = normalizedMatch(song.title)
+    const local = title === ''
+      ? null
+      : localSongs.find((candidate) => normalizedMatch(candidate.title) === title && artistMatches(candidate.artist, song.artist))
+    if (local) {
+      matched.push({ online: song, local })
+      used.add(local.id)
+    } else {
+      unmatched.push(song)
+    }
+  }
+  return { matched, unmatched, uniqueLocalIds: [...used] }
+}
+
+function normalizeOnlineSong(provider, song) {
+  const rawId = cleanText(song?.id, 120)
+  if (!rawId) return null
+  let externalUrl = ''
+  if (provider === 'qq') {
+    const mid = cleanText(song?.data?.songMid, 100) || rawId
+    externalUrl = 'https://y.qq.com/n/ryqq/songDetail/' + encodeURIComponent(mid)
+  } else if (provider === 'netease') {
+    externalUrl = 'https://music.163.com/#/song?id=' + encodeURIComponent(rawId)
+  }
+  return {
+    provider,
+    id: rawId,
+    title: cleanText(song?.title, 250) || '未命名歌曲',
+    artist: cleanText(song?.artist, 250) || '未知歌手',
+    album: cleanText(song?.album, 250),
+    durationMs: Math.max(0, Number(song?.durationMs) || (Number(song?.durationSec) || 0) * 1000),
+    coverUrl: cleanText(song?.coverUrl, 500),
+    externalUrl,
+  }
+}
+
+async function readLocalSongs(config) {
+  const result = []
+  const pageSize = 500
+  for (let offset = 0; offset < 20_000; offset += pageSize) {
+    const body = await requestJson(config, 'search3.view', {
+      query: '',
+      songCount: String(pageSize),
+      songOffset: String(offset),
+      albumCount: '0',
+      artistCount: '0',
+    })
+    const rows = body?.searchResult3?.song
+    const page = Array.isArray(rows) ? rows : []
+    for (const row of page) {
+      const id = String(row?.id ?? '')
+      if (!id) continue
+      result.push({
+        id,
+        title: String(row?.title ?? ''),
+        artist: String(row?.artist ?? row?.displayArtist ?? ''),
+        album: String(row?.album ?? ''),
+      })
+    }
+    if (page.length < pageSize) break
+  }
+  return result
+}
+
+async function createLocalPlaylist(config, name, songIds) {
+  const created = await requestJson(config, 'createPlaylist.view', { name })
+  const playlistId = String(created?.playlist?.id ?? '')
+  if (!playlistId) throw new Error('Navidrome 创建歌单后没有返回 id')
+  try {
+    for (const songId of songIds) {
+      await requestJson(config, 'updatePlaylist.view', { playlistId, songIdToAdd: songId })
+    }
+  } catch (error) {
+    try { await requestJson(config, 'deletePlaylist.view', { id: playlistId }) } catch {}
+    throw error
+  }
+  return playlistId
+}
+
+/**
+ * Create the in-plugin server. `start()` reads `<dataDir>/library-hub.json`; an
+ * explicitly disabled/missing config means no socket is opened.
+ *
+ * @param {{
+ *   dir: string,
+ *   providerStore: { session(provider: string): Promise<object>, cookie(provider: string): Promise<string> },
+ *   omni: object,
+ *   log?: { info: Function, warn: Function, error: Function },
+ *   configPath?: string,
+ *   config?: object,
+ * }} options
+ */
+export function createLibraryHub(options) {
+  const { dir, providerStore, omni, log } = options
+  const configPath = options.configPath || path.join(dir, HUB_CONFIG_FILE)
+  let config = normalizeHubConfig(options.config || {})
+  let server = null
+  let closed = false
+
+  function getNavidromeSession() {
+    return providerStore.session('navidrome')
+  }
+
+  async function authorized(request) {
+    const supplied = String(request.headers['x-breeze-upload'] || '').toLowerCase()
+    if (!/^[0-9a-f]{64}$/.test(supplied)) return false
+    let expected = ''
+    if (typeof options.tokenHash === 'string') {
+      expected = options.tokenHash.toLowerCase()
+    } else {
+      const session = await getNavidromeSession()
+      if (session?.password) expected = sha256Hex(sha256Hex(String(session.password) + TOKEN_SUFFIX))
+      else if (typeof config.tokenHash === 'string') expected = String(config.tokenHash).toLowerCase()
+    }
+    if (!/^[0-9a-f]{64}$/.test(expected)) return false
+    return crypto.timingSafeEqual(Buffer.from(sha256Hex(supplied), 'hex'), Buffer.from(expected, 'hex'))
+  }
+
+  function ipv(provider) {
+    if (!PROVIDERS.has(provider)) throw new Error('目前只支持 QQ 音乐和网易云音乐')
+  }
+
+  async function onlineContext(provider) {
+    ipv(provider)
+    return { cookie: await providerStore.cookie(provider), session: await providerStore.session(provider) }
+  }
+
+  async function onlinePlaylists(provider) {
+    ipv(provider)
+    const context = await onlineContext(provider)
+    const rows = await omni.myPlaylists(provider, context)
+    return (Array.isArray(rows) ? rows : [])
+      .filter((row) => row && !String(row.id || '').startsWith('listening-rank-') && row.type !== 'listening')
+      .map((row) => ({
+        provider,
+        id: cleanText(row.id, 120),
+        name: cleanText(row.name, 250) || '未命名歌单',
+        trackCount: Math.max(0, Number(row.trackCount) || 0),
+        creator: cleanText(row.creator, 160),
+        isOwned: row.isOwned === true,
+        isLike: row.isLike === true,
+      }))
+      .filter((row) => row.id)
+  }
+
+  async function onlinePlaylist(provider, playlistId, optionsForRead = {}) {
+    ipv(provider)
+    const id = cleanText(playlistId, 200)
+    if (!id) throw new Error('缺少歌单 ID')
+    const context = await onlineContext(provider)
+    const summaries = await onlinePlaylists(provider)
+    const summary = summaries.find((row) => row.id === id)
+    if (!summary) throw new Error('账号中找不到这个歌单，请刷新歌单列表后重试')
+    const maxSongs = optionsForRead.maxSongs ?? 5000
+    const songs = []
+    let offset = 0
+    let title = summary.name
+    let trackCount = summary.trackCount
+    let hasMore = true
+    while (hasMore && songs.length < maxSongs) {
+      const page = await omni.playlistSongsPage(provider, id, context, { limit: Math.min(200, maxSongs - songs.length), offset })
+      title = cleanText(page?.name, 250) || title
+      trackCount = Math.max(trackCount, Number(page?.trackCount) || 0)
+      const rows = Array.isArray(page?.songs) ? page.songs : []
+      for (const song of rows) {
+        const normalized = normalizeOnlineSong(provider, song)
+        if (normalized) songs.push(normalized)
+      }
+      const nextOffset = Number(page?.nextOffset) || offset + rows.length
+      hasMore = page?.hasMore === true && rows.length > 0 && nextOffset > offset
+      offset = nextOffset
+    }
+    return {
+      provider,
+      id,
+      name: title,
+      trackCount: Math.max(trackCount, songs.length),
+      songs,
+      truncated: songs.length < trackCount,
+      fetchedAt: Date.now(),
+    }
+  }
+
+  async function importOnlinePlaylist(provider, playlistId, requestedName = '') {
+    ipv(provider)
+    const detail = await onlinePlaylist(provider, playlistId)
+    const navidrome = await getNavidromeSession()
+    if (!navidrome?.server || !navidrome?.username) throw new Error('请先在音乐面板的在线设置中配置 Navidrome')
+    const localSongs = await readLocalSongs(navidrome)
+    const match = matchLocalSongs(detail.songs, localSongs)
+    if (match.uniqueLocalIds.length === 0) {
+      return {
+        imported: false,
+        reason: 'NO_LOCAL_MATCH',
+        sourceName: detail.name,
+        provider,
+        total: detail.songs.length,
+        matchedCount: 0,
+        unmatchedCount: match.unmatched.length,
+        unmatched: match.unmatched.map((song) => ({ title: song.title, artist: song.artist })),
+      }
+    }
+    const existing = await requestJson(navidrome, 'getPlaylists.view', {})
+    const names = new Set((existing?.playlists?.playlist || []).map((item) => String(item?.name || '')))
+    const prefix = PROVIDER_LABEL[provider] || provider
+    const requested = cleanText(requestedName, 100)
+    const base = (requested || `${detail.name} · ${prefix}`).slice(0, 100)
+    let name = base
+    for (let suffix = 2; names.has(name) && suffix < 1000; suffix += 1) {
+      name = `${base} (${suffix})`.slice(0, 120)
+    }
+    const createdPlaylistId = await createLocalPlaylist(navidrome, name, match.uniqueLocalIds)
+    return {
+      imported: true,
+      reason: 'CREATED',
+      provider,
+      sourceName: detail.name,
+      playlistId: createdPlaylistId,
+      playlistName: name,
+      total: detail.songs.length,
+      matchedCount: match.matched.length,
+      unmatchedCount: match.unmatched.length,
+      unmatched: match.unmatched.map((song) => ({ title: song.title, artist: song.artist })),
+    }
+  }
+
+  async function triggerScanAndWait(navidrome) {
+    await requestJson(navidrome, 'startScan.view', {})
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      const response = await requestJson(navidrome, 'ping.view', {})
+      if (response.scanStatus?.scanning !== true) return true
+    }
+    return false
+  }
+
+  async function handleUpload(request, response, url) {
+    const name = safeAudioName(url.searchParams.get('name'))
+    if (!name) return sendJson(response, 415, { ok: false, error: 'Unsupported audio filename' })
+    const declared = Number(request.headers['content-length'] || 0)
+    if (declared > config.maxBytes) return sendJson(response, 413, { ok: false, error: 'File too large' })
+    if (!config.inbox) throw new Error('library-hub.json 尚未配置 inbox 路径')
+    await fsp.mkdir(config.inbox, { recursive: true })
+    const temporary = path.join(config.inbox, `.upload-${crypto.randomUUID()}.part`)
+    let bytes = 0
+    let tooLarge = false
+    try {
+      const limiter = new Transform({
+        transform(chunk, encoding, callback) {
+          bytes += chunk.length
+          if (bytes > config.maxBytes) {
+            tooLarge = true
+            callback(new Error('File too large'))
+          } else {
+            callback(null, chunk)
+          }
+        },
+      })
+      await pipeline(request, limiter, fs.createWriteStream(temporary, { flags: 'wx' }))
+      if (tooLarge || bytes === 0) throw new Error(tooLarge ? 'File too large' : 'Empty upload')
+      const finalName = `${Date.now()}-${name}`
+      const finalPath = path.join(config.inbox, finalName)
+      await fsp.rename(temporary, finalPath)
+      const navidrome = await getNavidromeSession()
+      let scanCompleted = false
+      try { scanCompleted = await triggerScanAndWait(navidrome) } catch (error) { log?.warn?.('上传后触发扫描失败', { error: String(error?.message || error), finalName }) }
+      return sendJson(response, 200, { ok: true, file: finalName, bytes, scanCompleted })
+    } catch (error) {
+      await fsp.rm(temporary, { force: true }).catch(() => {})
+      if (tooLarge) return sendJson(response, 413, { ok: false, error: 'File too large' })
+      return sendJson(response, 400, { ok: false, error: error instanceof Error ? error.message : 'Upload failed' })
+    }
+  }
+
+  async function handle(request, response) {
+    try {
+      const url = new URL(request.url || '/', 'http://localhost')
+      if (request.method === 'GET' && url.pathname === '/health') {
+        return sendJson(response, 200, { ok: true, service: 'dsh-music-panel-library-hub' })
+      }
+      if (!(await authorized(request))) return sendJson(response, 401, { ok: false, error: 'Unauthorized' })
+      if (request.method === 'GET' && url.pathname === '/online/playlists') {
+        const provider = String(url.searchParams.get('provider') || '').toLowerCase()
+        return sendJson(response, 200, { ok: true, provider, playlists: await onlinePlaylists(provider) })
+      }
+      if (request.method === 'GET' && url.pathname === '/online/playlist') {
+        const provider = String(url.searchParams.get('provider') || '').toLowerCase()
+        return sendJson(response, 200, { ok: true, playlist: await onlinePlaylist(provider, String(url.searchParams.get('id') || '')) })
+      }
+      if (request.method === 'POST' && url.pathname === '/online/import') {
+        const provider = String(url.searchParams.get('provider') || '').toLowerCase()
+        return sendJson(response, 200, {
+          ok: true,
+          ...(await importOnlinePlaylist(provider, String(url.searchParams.get('id') || ''), url.searchParams.get('name') || '')),
+        })
+      }
+      if (request.method === 'POST' && url.pathname === '/upload') return await handleUpload(request, response, url)
+      return sendJson(response, 404, { ok: false, error: 'Not found' })
+    } catch (error) {
+      log?.warn?.('Hub 请求失败', { error: String(error?.message || error), path: request.url?.split('?')[0] || '' })
+      return sendJson(response, 502, { ok: false, error: cleanText(error?.message || 'Library Hub 请求失败', 500) })
+    }
+  }
+
+  async function start() {
+    if (!options.config) {
+      try { config = normalizeHubConfig(JSON.parse(await fsp.readFile(configPath, 'utf8'))) }
+      catch (error) {
+        if (error?.code !== 'ENOENT') log?.warn?.('library-hub.json 读取失败，Hub 未启动', { error: String(error?.message || error) })
+        return
+      }
+    }
+    if (!config.enabled || closed) return
+    if (!config.inbox) { log?.warn?.('library-hub.json 缺少 inbox，Hub 未启动'); return }
+    await fsp.mkdir(config.inbox, { recursive: true })
+    const next = http.createServer((request, response) => { void handle(request, response) })
+    await new Promise((resolve, reject) => {
+      next.once('error', reject)
+      next.listen(config.port, config.host, resolve)
+    }).catch((error) => {
+      log?.warn?.('Library Hub 端口监听失败', { error: String(error?.message || error), host: config.host, port: config.port })
+      return null
+    }).then((value) => {
+      if (value === null) { try { next.close() } catch {} return }
+      server = next
+      const address = server.address()
+      const port = address && typeof address === 'object' ? address.port : config.port
+      log?.info?.('Library Hub 已启动', { host: config.host, port, inbox: config.inbox })
+    })
+  }
+
+  async function dispose() {
+    closed = true
+    const active = server
+    server = null
+    if (!active) return
+    await new Promise((resolve) => {
+      active.close(() => resolve())
+      active.closeAllConnections?.()
+    })
+    log?.info?.('Library Hub 已停止')
+  }
+
+  return {
+    start,
+    dispose,
+    handle,
+    onlinePlaylists,
+    onlinePlaylist,
+    importOnlinePlaylist,
+    getConfig: () => ({ ...config }),
+    getPort: () => server?.address() && typeof server.address() === 'object' ? server.address().port : null,
+  }
+}

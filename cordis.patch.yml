@@ -3,7 +3,7 @@
 # values saved from the settings page take precedence over this seed.
 - insert:
     - id: music
-      name: dsh-music-panel
+      name: dsh-music-panel-breeze
       config:
         roots: []
         depth: 4
