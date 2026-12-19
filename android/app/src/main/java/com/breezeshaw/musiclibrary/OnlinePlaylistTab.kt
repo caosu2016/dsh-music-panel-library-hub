@@ -65,11 +65,15 @@ internal fun OnlinePlaylistTab(
     onRefresh: () -> Unit,
     onOpenPlaylist: (OnlinePlaylistSummary) -> Unit,
     onClosePlaylist: () -> Unit,
+    onImport: () -> Unit,
     onPlayPc: (PcTrack) -> Unit,
 ) {
     val detail = state.onlineDetail
     if (detail != null) {
-        OnlinePlaylistDetailView(detail, state.pcTracks, state.onlineError, onClosePlaylist, onPlayPc)
+        OnlinePlaylistDetailView(
+            detail, state.pcTracks, state.onlineError, state.onlineImporting, state.onlineImportMessage,
+            onClosePlaylist, onImport, onPlayPc,
+        )
         return
     }
     val context = LocalContext.current
@@ -168,7 +172,10 @@ private fun OnlinePlaylistDetailView(
     detail: OnlinePlaylistDetail,
     pcTracks: List<PcTrack>,
     error: String?,
+    importing: Boolean,
+    importMessage: String?,
     onBack: () -> Unit,
+    onImport: () -> Unit,
     onPlayPc: (PcTrack) -> Unit,
 ) {
     val context = LocalContext.current
@@ -194,6 +201,26 @@ private fun OnlinePlaylistDetailView(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(vertical = 6.dp),
         )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = onImport, enabled = !importing) {
+                Text(if (importing) "正在匹配并创建…" else "导入为 PC 本地歌单")
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "只收录主库已有的匹配歌曲，不下载缺失曲目。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        importMessage?.let { message ->
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+            ) {
+                Text(message, modifier = Modifier.padding(10.dp), color = MaterialTheme.colorScheme.onSecondaryContainer, style = MaterialTheme.typography.bodySmall)
+            }
+        }
         error?.let { OnlineErrorSurface(it) }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),

@@ -9,6 +9,8 @@ PC 主库是长期数据源，手机是缓存与离线副本。以下步骤假�
 5. 点击「下载全部」只通过当前 Wi‑Fi 下载尚未离线的 PC 曲目，或逐首点“下载”。离线文件位于应用专属 `files/Music/offline`，删除 App 会清除。
 6. 歌曲在手机本机导入但尚未上传的，换机前必须在「本机曲库」逐首点“上传到 PC”；等待扫描完成并同步 PC 主库后，才会进入 PC 主库备份。
 
+0.10.0 起：4534 上传和在线歌单由 DSH 内的 `dsh-music-panel-breeze` Library Hub 提供，需要 DSH 运行；`start-music-hub.ps1` 只负责启动 Navidrome，旧伴生脚本在 `pc/legacy/` 不再自动运行。
+
 ## 已验证和未验证
 
 - 已验证：PC 端 Navidrome、收藏/歌单写接口、上传服务扫描、Windows 登录自启动。

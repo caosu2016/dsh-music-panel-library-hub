@@ -36,3 +36,12 @@
 - **在线歌单读取**：真账号数据经 PC 服务返回 QQ 音乐 5 个歌单、网易云音乐 4 个歌单；Android「在线歌单」页显示账号歌单。打开 QQ“新建歌单”显示 7 首歌曲；点击“原页面”打开浏览器 QQ 音乐页面，返回 App 正常。未把 Cookie 写入手机返回数据。
 - **备份恢复**：`backup-music-hub.ps1` 备份 17 个文件、52,244,606 字节，清单 SHA‑256 全部匹配；独立目录/端口 4535 恢复后 `ping`、3 首歌曲、歌单、收藏、FLAC `206` 范围流均与活动库一致。随后删除演练目录和进程。
 - 备份清单不含 `manifest.tsv` 自身和 `backup-info.json`；恢复后的管理员登录可沿用原密码。在线歌单当前是账号实时读取，未做“把未收藏歌曲下载/导入成 Navidrome 歌单”的版权文件获取。
+
+## 0.10.0 / 源码分支 Hub 补充验证（2026-12-19 晚）
+
+- 原版 `dsh-music-panel` 已从 profile 临时卸载并备份；源码 fork 以新 bundle 名 `dsh-music-panel-breeze@0.51.1-breeze.1` 安装，plugin_manager 返回 `application: applied`。4534 的监听 PID 为 DSH 主进程（不是独立 node 进程），`/health` 返回 `dsh-music-panel-library-hub`。
+- forked Hub 读取真实账号：QQ 音乐 5 个歌单、网易云 4 个；QQ「日曲」220 首分页读全，经 Hub 的 `POST /online/import` 保守匹配 1 首 `&Z`，Navidrome 创建本地歌单“日曲 · QQ 音乐”并验证含 1 首；测试歌单已删除，原有歌单 `1` 保留。`QQ 我喜欢` 中同名 `wukong` 因歌手“未知歌手”与本地“Some Artist”不匹配而未误收（返回 `NO_LOCAL_MATCH`、未创建歌单）。
+- 通过真实 Hub HTTP 上传测试 MP3 成功：`scanCompleted=true`，Navidrome 3→4 首；删除测试文件并重扫恢复 3 首。旧伴生 Node 服务已停，未参与。
+- Android 0.10.0 安装到同一模拟器，经 forked Hub 打开在线“日曲”并点击“导入为 PC 本地歌单”：界面显示“匹配 1/220 首；未匹配 219 首…”，服务端确认本地歌单仅含 `&Z`；测试歌单已删除。
+- 新增 `test/host/library-hub.test.mjs` 4 项通过。
+- 未验证：真实 Redmi/HyperOS 上 0.10.0 的新导入按钮、DSH 完全重启后 bundle 的自动重新加载（当前为热加载成功）。

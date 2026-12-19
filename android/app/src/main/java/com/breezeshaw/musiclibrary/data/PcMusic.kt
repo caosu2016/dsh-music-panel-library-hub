@@ -92,6 +92,18 @@ data class OnlinePlaylistDetail(
     val truncated: Boolean,
 )
 
+data class OnlineImportResult(
+    val imported: Boolean,
+    val reason: String,
+    val sourceName: String,
+    val playlistId: String,
+    val playlistName: String,
+    val total: Int,
+    val matchedCount: Int,
+    val unmatchedCount: Int,
+    val unmatchedTitles: List<String>,
+)
+
 class PcSyncException(message: String) : Exception(message)
 
 object PcPreferences {
@@ -381,11 +393,12 @@ object PcSync {
         return client.fetchPlaylists()
     }
 
-    private fun hubGet(config: PcServerConfig, pathAndQuery: String): JSONObject {
+    private fun hubRequest(config: PcServerConfig, pathAndQuery: String, method: String = "GET"): JSONObject {
         val base = URL(normalizePcServer(config.server))
         val connection = URL("${base.protocol}://${base.host}:4534$pathAndQuery").openConnection() as HttpURLConnection
         connection.connectTimeout = 10_000
         connection.readTimeout = 150_000
+        connection.requestMethod = method
         connection.setRequestProperty("x-breeze-upload", sha256Hex(config.password + "breeze-upload-v1"))
         try {
             val status = connection.responseCode
@@ -402,7 +415,7 @@ object PcSync {
     }
 
     fun fetchOnlinePlaylists(config: PcServerConfig, provider: String): List<OnlinePlaylistSummary> {
-        val json = hubGet(config, "/online/playlists?provider=" + URLEncoder.encode(provider, "UTF-8"))
+        val json = hubRequest(config, "/online/playlists?provider=" + URLEncoder.encode(provider, "UTF-8"))
         val rows = json.optJSONArray("playlists") ?: JSONArray()
         val result = ArrayList<OnlinePlaylistSummary>()
         for (index in 0 until rows.length()) {
@@ -423,7 +436,7 @@ object PcSync {
     }
 
     fun fetchOnlinePlaylist(config: PcServerConfig, provider: String, playlistId: String): OnlinePlaylistDetail {
-        val json = hubGet(
+        val json = hubRequest(
             config,
             "/online/playlist?provider=" + URLEncoder.encode(provider, "UTF-8") + "&id=" + URLEncoder.encode(playlistId, "UTF-8"),
         )
@@ -450,6 +463,38 @@ object PcSync {
             trackCount = playlist.optInt("trackCount", songs.size),
             songs = songs,
             truncated = playlist.optBoolean("truncated"),
+        )
+    }
+
+    /**
+     * Ask the PC plugin to match an online playlist against local Navidrome
+     * tracks and create a real local playlist from the matches. Missing tracks
+     * are reported, never downloaded or fabricated locally.
+     */
+    fun importOnlinePlaylist(config: PcServerConfig, provider: String, playlistId: String, name: String = ""): OnlineImportResult {
+        val json = hubRequest(
+            config,
+            "/online/import?provider=" + URLEncoder.encode(provider, "UTF-8") +
+                "&id=" + URLEncoder.encode(playlistId, "UTF-8") +
+                if (name.isBlank()) "" else "&name=" + URLEncoder.encode(name.trim(), "UTF-8"),
+            method = "POST",
+        )
+        val titles = ArrayList<String>()
+        val unmatched = json.optJSONArray("unmatched") ?: JSONArray()
+        for (index in 0 until unmatched.length()) {
+            val row = unmatched.optJSONObject(index)
+            titles += row?.optString("title").orEmpty().ifBlank { "未知曲目" }
+        }
+        return OnlineImportResult(
+            imported = json.optBoolean("imported"),
+            reason = json.optString("reason"),
+            sourceName = json.optString("sourceName"),
+            playlistId = json.optString("playlistId"),
+            playlistName = json.optString("playlistName"),
+            total = json.optInt("total"),
+            matchedCount = json.optInt("matchedCount"),
+            unmatchedCount = json.optInt("unmatchedCount"),
+            unmatchedTitles = titles,
         )
     }
 

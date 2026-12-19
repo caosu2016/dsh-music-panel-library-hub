@@ -115,6 +115,7 @@ class MainActivity : ComponentActivity() {
                     onRefreshOnline = { viewModel.loadOnlinePlaylists(true) },
                     onOpenOnlinePlaylist = viewModel::openOnlinePlaylist,
                     onCloseOnlinePlaylist = viewModel::closeOnlinePlaylist,
+                    onImportOnlinePlaylist = viewModel::importCurrentOnlinePlaylist,
                     onTogglePlayback = viewModel::togglePlayback,
                 )
             }
@@ -146,6 +147,7 @@ private fun LibraryScreen(
     onRefreshOnline: () -> Unit,
     onOpenOnlinePlaylist: (OnlinePlaylistSummary) -> Unit,
     onCloseOnlinePlaylist: () -> Unit,
+    onImportOnlinePlaylist: () -> Unit,
     onTogglePlayback: () -> Unit,
 ) {
     val stats = remember(state.tracks) { state.tracks.stats() }
@@ -212,6 +214,7 @@ private fun LibraryScreen(
                     onRefresh = onRefreshOnline,
                     onOpenPlaylist = onOpenOnlinePlaylist,
                     onClosePlaylist = onCloseOnlinePlaylist,
+                    onImport = onImportOnlinePlaylist,
                     onPlayPc = onPlayPc,
                 )
                 return@Column

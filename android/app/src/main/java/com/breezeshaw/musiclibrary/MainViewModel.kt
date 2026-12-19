@@ -54,6 +54,8 @@ data class LibraryUiState(
     val onlineDetail: OnlinePlaylistDetail? = null,
     val onlineDetailLoading: Boolean = false,
     val onlineError: String? = null,
+    val onlineImporting: Boolean = false,
+    val onlineImportMessage: String? = null,
     val isScanning: Boolean = false,
     val error: String? = null,
     val nowPlaying: PlaybackItem? = null,
@@ -419,7 +421,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val config = PcPreferences.read(app) ?: return
         if (_uiState.value.onlineDetailLoading) return
         viewModelScope.launch {
-            _uiState.update { it.copy(onlineDetail = null, onlineDetailLoading = true, onlineError = null) }
+            _uiState.update { it.copy(onlineDetail = null, onlineDetailLoading = true, onlineError = null, onlineImportMessage = null) }
             try {
                 val detail = withContext(Dispatchers.IO) { PcSync.fetchOnlinePlaylist(config, playlist.provider, playlist.id) }
                 _uiState.update { it.copy(onlineDetail = detail, onlineDetailLoading = false) }
@@ -430,7 +432,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closeOnlinePlaylist() {
-        _uiState.update { it.copy(onlineDetail = null, onlineDetailLoading = false, onlineError = null) }
+        _uiState.update { it.copy(onlineDetail = null, onlineDetailLoading = false, onlineError = null, onlineImportMessage = null) }
+    }
+
+    fun importCurrentOnlinePlaylist() {
+        val detail = _uiState.value.onlineDetail ?: return
+        val config = PcPreferences.read(app) ?: return
+        if (_uiState.value.onlineImporting) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(onlineImporting = true, onlineError = null, onlineImportMessage = null) }
+            try {
+                val result = withContext(Dispatchers.IO) { PcSync.importOnlinePlaylist(config, detail.provider, detail.id) }
+                if (result.imported) {
+                    val playlists = withContext(Dispatchers.IO) { PcSync.fetchPlaylists(config) }
+                    val missing = if (result.unmatchedTitles.isEmpty()) "" else
+                        "；未匹配 ${result.unmatchedCount} 首：${result.unmatchedTitles.take(3).joinToString("、")}${if (result.unmatchedTitles.size > 3) " 等" else ""}"
+                    _uiState.update {
+                        it.copy(
+                            onlineImporting = false,
+                            pcPlaylists = playlists,
+                            onlineImportMessage = "已创建 PC 本地歌单“${result.playlistName}”：匹配 ${result.matchedCount}/${result.total} 首$missing",
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            onlineImporting = false,
+                            onlineImportMessage = "没有匹配到 PC 主库歌曲，未创建歌单（共 ${result.total} 首）。可先把对应歌曲收藏到本地主库后再试。",
+                        )
+                    }
+                }
+            } catch (error: Exception) {
+                _uiState.update { it.copy(onlineImporting = false, onlineError = error.message ?: "导入本地歌单失败") }
+            }
+        }
     }
 
     fun uploadLocal(track: Track) {
@@ -542,6 +577,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 onlineDetail = null,
                 onlineDetailLoading = false,
                 onlineError = null,
+                onlineImporting = false,
+                onlineImportMessage = null,
             )
         }
     }

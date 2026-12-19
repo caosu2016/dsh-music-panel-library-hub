@@ -25,16 +25,10 @@ if (Test-Path -LiteralPath $target) { throw "备份目录已存在：$target" }
 New-Item -ItemType Directory -Force -Path $Destination | Out-Null
 
 $hadNavidrome = [bool](Get-Process navidrome -ErrorAction SilentlyContinue)
-$hadUploader = [bool](Get-CimInstance Win32_Process | Where-Object {
-    $_.Name -eq 'node.exe' -and $_.CommandLine -match 'dsh-music-library\\pc\\upload-server\.mjs'
-})
-$restartHub = $hadNavidrome -or $hadUploader
+$restartHub = $hadNavidrome
 
 try {
     Get-Process navidrome -ErrorAction SilentlyContinue | Stop-Process -Force
-    Get-CimInstance Win32_Process | Where-Object {
-        $_.Name -eq 'node.exe' -and $_.CommandLine -match 'dsh-music-library\\pc\\upload-server\.mjs'
-    } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
     Start-Sleep -Milliseconds 800
 
     New-Item -ItemType Directory -Path $target | Out-Null
