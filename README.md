@@ -62,6 +62,7 @@ SHA-256：`AF5C393A91213B80FDEB0D3EF6D5F9C3438E6D6B289E58849C59D1F6D2D8EA12`
 
 - 备份脚本：[pc/backup-music-hub.ps1](pc/backup-music-hub.ps1)，默认输出 `D:\MusicLibraryBackups\music-hub-<时间>`，包含 Music、NavidromeData、Config、SHA-256 清单。
 - 2026-12-19 的实际备份 `music-hub-20261219-174249` 未改动的副本已用独立端口恢复验证：3 首歌、歌单、收藏一致，FLAC range 返回 206。演练副本已清理。
+- 插件接管后的备份 `music-hub-20261219-224330` 已验证包含 `Config/library-hub.json`（18 个文件、SHA-256 清单），Navidrome 和 DSH 插件 Hub 均已恢复响应。
 - 备份的 Config 含主库密码和旧上传令牌哈希，须私密保管；`library-hub.json` 本身不含凭据。插件源码和备份目录不包含用户账号 Cookie。
 
 ## 文档
