@@ -14,6 +14,7 @@ AGPL-3.0-only like upstream.
   - match an online playlist against local Navidrome tracks and create a real
     local Navidrome playlist. Missing tracks are only reported, never downloaded.
 - `index.js`: creates/starts/stops the Hub with the music plugin lifecycle.
+- `client.js` and `client.visual.js`: their generated `__ModuleLoader__.load` registration ids now match the renamed local bundle `dsh-music-panel-breeze` (the rest of the original client is unchanged).
 - `test/host/library-hub.test.mjs`: unit tests for matching, filenames, config,
   auth and Hub lifecycle.
 

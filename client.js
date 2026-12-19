@@ -5,7 +5,7 @@
  */
 
 window.__ModuleLoader__.load({
-  id: 'dsh-music-panel',
+  id: 'dsh-music-panel-breeze',
   factory: function (require) {
     'use strict'
     var APP_VERSION = "0.51.1"
