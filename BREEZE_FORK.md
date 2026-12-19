@@ -22,6 +22,17 @@ The Hub is disabled unless `<dsh-home>/music/library-hub.json` explicitly has
 `enabled: true`; that file is separate from client code and holds no platform
 cookie or Navidrome password.
 
+## Baseline provenance
+
+The baseline commit was initialized from the exact v0.51.1 npm package that
+was installed in the desktop profile. The upstream repository is reachable and
+the tag was verified at commit `179dbb62ce4ce88c30fbad802d0b419b779051ae`, but
+the network transfer of the full repository archive was interrupted. Upstream
+build scripts, unused client-source directories and screenshots are therefore
+not present in this local snapshot; the complete upstream runtime, including
+the original bundled client, is present. Do not mistake this for a GitHub
+fork with shared history.
+
 ## Local install
 
 The local bundle is `dsh-music-panel-breeze` version `0.51.1-breeze.1`, a local
@@ -34,3 +45,13 @@ The authenticated routes keep the same paths/payloads as the old temporary
 companion service so existing Android clients do not need a new server URL:
 `GET /health`, `GET /online/playlists`, `GET /online/playlist`,
 `POST /online/import`, `POST /upload`.
+
+## Verified in this workspace
+
+- `node --test test/host/library-hub.test.mjs` — 4 passing tests.
+- The fork was installed from this directory as local bundle
+  `dsh-music-panel-breeze@0.51.1-breeze.1`; DSH reported `application: applied`
+  and the Hub was served by the DSH process on port 4534.
+- Real signed-in account reads, upload/rescan, local match + Navidrome playlist
+  creation and the Android 0.10.0 UI path were exercised. Test playlists/files
+  were removed afterwards.
