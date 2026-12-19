@@ -6,7 +6,7 @@
 - 手机：Redmi Turbo 4 / POCO X7 Pro（rodin），Android 16 / HyperOS 3；0.7.0 已由用户真机通过 Wi‑Fi 试用。
 - 自用，不上架。APK 本地安装；HyperOS 后台执行可能需要关闭电池限制、允许自启动。
 
-## 逻辑分层（0.10.0 当前实现）
+## 逻辑分层（0.11.3 当前实现）
 
 ```text
 DSH（拥有进程和生命周期）
@@ -16,13 +16,14 @@ DSH（拥有进程和生命周期）
       ├─ 监听 0.0.0.0:4534，使用插件 providerStore 的 Navidrome 凭据派生认证
       ├─ POST /upload → D:\MusicLibrary\Inbox → Navidrome 扫描
       ├─ 读取插件已登录 QQ 音乐/网易云账号歌单
-      └─ 匹配本地曲目 → 创建 Navidrome 本地歌单（未匹配项不下载）
+      ├─ 匹配本地曲目 → 创建 Navidrome 本地歌单（未匹配项不下载）
+      └─ /app/latest.json、/app/apk → 认证的局域网 APK 更新
 
 Navidrome 0.65.0
 ├─ localhost:4533，D:\MusicLibrary，D:\MusicLibraryData
 └─ 曲库索引 / 收藏 / 歌单 / 原始音频流
 
-Android「拾音库」0.10.0
+Android「拾音库」0.11.3
 ├─ Kotlin + Jetpack Compose + Material 3
 ├─ Media3 ExoPlayer + MediaSessionService
 ├─ SQLiteOpenHelper（breeze_music.db）
@@ -55,6 +56,7 @@ Android「拾音库」0.10.0
 - `POST /online/import`：服务端按 NFKC+去标点的标题精确匹配、歌手token兼容匹配；仅把本地匹配曲目写入新 Navidrome 歌单。未匹配项目返回数量与标题供手机提示。不会下载在线平台音频。
 - 0.10.1 的“本机默认连接”由 `android/local.properties`（已 gitignore）的 `shiyinku.pc.server/username/password` 提供，Gradle 生成 `BuildConfig.DEFAULT_PC_*` 编入 APK；源码库不保存密码。APK 因此含有可提取的明文凭据，只供本人使用。
 - Navidrome 的 `D:\AndroidDev\navidrome\navidrome.toml` 设置 `DefaultLanguage = "zh-Hans"`，主库 Web 界面使用简体中文。
+- 更新分发（0.11.x）：`pc/publish-apk.ps1` 把 APK、版本清单、哈希写入 `D:\AndroidDev\music-hub\apk`（Hub 的 `updateDir`）。Android 启动自动检查，非计费网络自动下载；下载校验大小+SHA-256 后通过 `PackageInstaller` 弹出系统确认。侧载应用无法静默自替换；首次需允许“安装未知应用”。APK 含密码，只能私密分发。
 
 ## 风险记录
 

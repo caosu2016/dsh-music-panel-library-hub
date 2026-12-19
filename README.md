@@ -13,10 +13,11 @@ DSH
       ├─ POST /upload → D:\MusicLibrary\Inbox → Navidrome startScan
       ├─ GET /online/playlists、GET /online/playlist
       └─ POST /online/import → 匹配本地歌曲 → 创建 Navidrome 本地歌单
+      └─ GET /app/latest.json、GET /app/apk → 已认证的局域网 APK 更新
 
 Navidrome 0.65.0（D:\MusicLibrary、D:\MusicLibraryData）：localhost:4533
 
-Android「拾音库」0.10.0：本机库、PC 库、离线下载、上传、歌单、在线账号歌单、后台播放
+Android「拾音库」0.11.3：本机库、PC 库、离线下载、上传、歌单、在线账号歌单、后台播放、应用内更新
 ```
 
 **0.10.0 起，4534 由 DSH 插件进程监听，不再启动独立伴生 Node 服务。** 因此上传与在线歌单需要 DSH 正在运行；Navidrome 的同步、下载、收藏、歌单管理不依赖 DSH。旧伴生脚本移到 `pc/legacy/` 留作回退参考，`pc/start-music-hub.ps1` 现在只启动 Navidrome。
@@ -30,10 +31,18 @@ Android「拾音库」0.10.0：本机库、PC 库、离线下载、上传、歌�
 - Hub 配置：`C:\Users\BreezeShaw\.dsh\music\library-hub.json`（`enabled`、`host`、`port`、`inbox`、`maxBytes`；不含平台 Cookie 和管理员密码）
 - 本地 git 快照从已安装的 v0.51.1 npm 包初始化；上游完整历史/归档因网络中断没有一并拉取。已推送到新建 GitHub 仓库 `caosu2016/dsh-music-panel-library-hub`
 
-## Android 0.10.1
+## Android 0.11.3（当前推荐）
 
-APK：[dist/shiyinku-0.10.1-debug.apk](dist/shiyinku-0.10.1-debug.apk)  
-SHA-256：`BECC1925374CBB29E08D49354753DF69A0892009E0665AB22182B82978815763`
+APK：[dist/shiyinku-0.11.3-debug.apk](dist/shiyinku-0.11.3-debug.apk)  
+SHA-256：`95E264603BAFB9CF06E8B0343D455A4C9864AD58A1C8224D60D5326A9E89817A`
+
+这是最后一次需要手动安装的升级基础。安装后：
+
+- App 启动时自动向 PC Hub 请求 `/app/latest.json`，比较 versionCode。
+- 非计费网络自动下载新 APK 到缓存并核对大小、SHA-256；手动点“检查 App 更新 / 重新检查/下载”时允许在计费网络下载。
+- 下载完成后显示更新卡片，点“安装更新”调用 Android PackageInstaller。首次会打开“允许来自此来源的应用”设置，打开后返回再点一次；之后只需在系统页面点“更新”。Android 不允许普通侧载应用静默替换自己。
+- 更新安装包与当前 App 使用同一个调试签名，数据、账号、离线文件保留。
+- 发布方式：`pc/publish-apk.ps1 -Apk <apk> -Notes "<说明>"` → 写入 `D:\AndroidDev\music-hub\apk\latest.json` 与版本化 APK；插件的 `library-hub.json.updateDir` 指向该目录。
 
 功能：
 
@@ -44,6 +53,7 @@ SHA-256：`BECC1925374CBB29E08D49354753DF69A0892009E0665AB22182B82978815763`
 - **0.10.0 新功能**：在线歌单详情点“导入为 PC 本地歌单”。插件将歌单与 Navidrome 曲库按规范化标题 + 兼容歌手保守匹配，创建新的本地歌单；未匹配歌曲只在结果中报告，不下载平台音频、不修改原在线歌单。
 - 用户名密码仍明文本地保存于应用私有 SharedPreferences，局域网 HTTP 仅适合自用网络。
 - **0.10.1**：首次连接表单默认填入本机地址 `http://192.168.1.4:4533`、`admin` 和密码；这些值来自被 git 忽略的 `android/local.properties`，通过 `BuildConfig.DEFAULT_PC_*` 在构建时封装进 APK，仓库源码不保存密码。打开“PC 主库”页后直接点“连接并同步”即可。
+- **0.11.x**：新增局域网应用内更新，含更新清单/APK Hub 接口、哈希校验、系统 PackageInstaller 和更新卡片。
 
 **密码封装风险**：0.10.1 APK 内含可提取的明文连接密码，只适合本人私有分发，不要上传到公开仓库或分享给他人。
 
@@ -56,12 +66,14 @@ SHA-256：`BECC1925374CBB29E08D49354753DF69A0892009E0665AB22182B82978815763`
 - 经 forked Hub 上传测试 MP3：Navidrome 3→4 首，`scanCompleted=true`；删除测试文件并重扫恢复 3 首。
 - 真实 QQ「日曲」导入：220 首中匹配 1 首 `&Z`，创建 Navidrome 本地歌单“日曲 · QQ 音乐”，验证本地歌单含 `&Z`；测试歌单已删除，保留用户原有歌单 `1`。
 - 在 Android 0.10.0 上通过界面点击“导入为 PC 本地歌单”复测创建成功并显示“匹配 1/220 首；未匹配 219 首…”，随后删除测试歌单。
-- `node --test test/host/library-hub.test.mjs`：4 项通过（文件名校验、配置、保守匹配、认证/监听生命周期）。
+- `node --test test/host/library-hub.test.mjs`：5 项通过（文件名校验、配置、保守匹配、认证/监听生命周期、更新清单与 APK 下载）。
 - 0.9.0 的 MediaSession 后台播放、熄屏/Home、媒体键、歌单完整管理、备份恢复见 [模拟器验证记录](docs/emulator-validation.md)。
 - 用户已反馈 0.7.0 在真实 Redmi 手机上经 Wi‑Fi 接入试用无问题；0.10.0 尚未在真机复核。
 - 2026-12-19 23:00 DSH 实际重启后验证：新 DSH 进程 PID 8292 自动加载 fork，4534 `/health` 正常；重启后真实 QQ 5 个、网易云 4 个歌单仍可读取。Navidrome 不由 DSH 托管，重启 DSH 后已通过登录启动快捷方式重新拉起 4533（PID 10764）。
 - 2026-12-20：Navidrome 主库 Web 管理界面默认语言设为 `zh-Hans`；在真实浏览器登录后检查到“专辑 / 最近加入 / 歌曲 / 歌单 / 个人 / 语言：简体中文”等中文界面，刷新后保持中文。`Theme`、`Date Format` 等上游未翻译的少数标签仍显示英文。
 - 2026-12-20：构建 `0.10.1` 时校验生成的 `BuildConfig` 已包含预填的地址、用户名和密码；APK 元数据为 versionCode 11 / versionName 0.10.1。尚未在真机安装这个新构建。
+- 2026-12-20：自动更新端到端模拟器实测：安装 0.11.2（versionCode 14）→ 自动发现 Hub 上的 0.11.3（versionCode 15）→ 手动按钮下载 39,011,973 字节并通过 SHA-256 → 系统 PackageInstaller 显示“Do you want to update this app?”→ 确认后已安装 versionCode 15。重启后共享登录配置仍在并同步到 PC 库（18 首）；同一构建再次检查没有更新提示。
+- 自动下载受 `isActiveNetworkMetered` 约束；测试模拟器把活动网络标为计费，所以自动阶段提示连接非计费 Wi-Fi，手动按钮下载通过。
 
 ## 备份与恢复
 
@@ -69,6 +81,7 @@ SHA-256：`BECC1925374CBB29E08D49354753DF69A0892009E0665AB22182B82978815763`
 - 2026-12-19 的实际备份 `music-hub-20261219-174249` 未改动的副本已用独立端口恢复验证：3 首歌、歌单、收藏一致，FLAC range 返回 206。演练副本已清理。
 - 插件接管后的备份 `music-hub-20261219-224330` 已验证包含 `Config/library-hub.json`（18 个文件、SHA-256 清单），Navidrome 和 DSH 插件 Hub 均已恢复响应。
 - 备份的 Config 含主库密码和旧上传令牌哈希，须私密保管；`library-hub.json` 本身不含凭据。插件源码和备份目录不包含用户账号 Cookie。
+- 更新包目录 `D:\AndroidDev\music-hub\apk` 保存版本化 APK 和 `latest.json`；更新接口在 4534 上要求同一认证令牌，未认证请求返回 401。
 
 ## 文档
 

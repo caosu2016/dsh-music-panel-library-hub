@@ -67,6 +67,7 @@ internal fun PcLibraryTab(
     onRenamePlaylist: (String, String) -> Unit,
     onRemovePlaylistSong: (String, String) -> Unit,
     onDeletePlaylist: (String) -> Unit,
+    onCheckUpdate: () -> Unit,
 ) {
     var playlistTarget by remember { mutableStateOf<PcTrack?>(null) }
     var managedPlaylistId by remember { mutableStateOf<String?>(null) }
@@ -114,6 +115,18 @@ internal fun PcLibraryTab(
                             }
                         }
                     }
+                }
+                TextButton(
+                    onClick = onCheckUpdate,
+                    enabled = !state.updateChecking && !state.updateDownloading,
+                ) {
+                    Text(
+                        when {
+                            state.updateChecking -> "正在检查更新…"
+                            state.updateDownloading -> "正在下载更新…"
+                            else -> "检查 App 更新"
+                        },
+                    )
                 }
             }
         }

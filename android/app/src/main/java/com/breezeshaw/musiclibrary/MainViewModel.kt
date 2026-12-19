@@ -2,6 +2,7 @@ package com.breezeshaw.musiclibrary
 
 import android.app.Application
 import android.content.ComponentName
+import android.net.ConnectivityManager
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -20,6 +21,7 @@ import com.breezeshaw.musiclibrary.data.PcSyncWorker
 import com.breezeshaw.musiclibrary.data.PcTrack
 import com.breezeshaw.musiclibrary.data.OnlinePlaylistDetail
 import com.breezeshaw.musiclibrary.data.OnlinePlaylistSummary
+import com.breezeshaw.musiclibrary.data.AppUpdateInfo
 import com.breezeshaw.musiclibrary.data.normalizePcServer
 import com.breezeshaw.musiclibrary.data.Track
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +58,12 @@ data class LibraryUiState(
     val onlineError: String? = null,
     val onlineImporting: Boolean = false,
     val onlineImportMessage: String? = null,
+    val updateInfo: AppUpdateInfo? = null,
+    val updateChecking: Boolean = false,
+    val updateDownloading: Boolean = false,
+    val updateReadyPath: String? = null,
+    val updateMessage: String? = null,
+    val updateError: String? = null,
     val isScanning: Boolean = false,
     val error: String? = null,
     val nowPlaying: PlaybackItem? = null,
@@ -138,7 +146,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     pcLastSync = PcPreferences.lastSync(app),
                 )
             }
-            if (config != null) syncPc()
+            if (config != null) {
+                syncPc()
+                checkForAppUpdate()
+            }
         }
     }
 
@@ -435,6 +446,91 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(onlineDetail = null, onlineDetailLoading = false, onlineError = null, onlineImportMessage = null) }
     }
 
+    private fun isUpdateNetworkUnmetered(): Boolean = try {
+        val connectivity = app.getSystemService(ConnectivityManager::class.java)
+        !connectivity.isActiveNetworkMetered
+    } catch (error: Exception) {
+        false
+    }
+
+    /**
+     * Check the PC Hub for a newer APK. On an unmetered network it downloads
+     * and SHA-256-verifies the package; Android still owns the final install
+     * confirmation, so the app never silently replaces itself.
+     */
+    fun checkForAppUpdate(manual: Boolean = false) {
+        val config = PcPreferences.read(app)
+        if (config == null) {
+            if (manual) _uiState.update { it.copy(updateError = "请先到“PC 主库”页连接主库，再检查更新。") }
+            return
+        }
+        if (_uiState.value.updateChecking || _uiState.value.updateDownloading) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    updateChecking = true,
+                    updateError = null,
+                    updateMessage = if (manual) "正在检查更新…" else it.updateMessage,
+                )
+            }
+            try {
+                val latest = withContext(Dispatchers.IO) { PcSync.fetchLatestApp(config) }
+                if (latest.versionCode <= BuildConfig.VERSION_CODE) {
+                    _uiState.update {
+                        it.copy(
+                            updateChecking = false,
+                            updateInfo = null,
+                            updateReadyPath = null,
+                            updateMessage = if (manual) "已是最新版本（${BuildConfig.VERSION_NAME}）。" else null,
+                        )
+                    }
+                    return@launch
+                }
+                _uiState.update {
+                    it.copy(
+                        updateChecking = false,
+                        updateInfo = latest,
+                        updateReadyPath = null,
+                        updateMessage = "发现新版本 ${latest.versionName}，准备下载…",
+                    )
+                }
+                // Automatic checks never spend metered data. A manual tap on
+                // "重新检查/下载" is an explicit choice to download anyway.
+                if (!manual && !isUpdateNetworkUnmetered()) {
+                    _uiState.update { it.copy(updateMessage = "发现新版本 ${latest.versionName}，请连接非计费 Wi‑Fi 后点“检查更新”。") }
+                    return@launch
+                }
+                _uiState.update { it.copy(updateDownloading = true, updateMessage = "正在下载新版本 ${latest.versionName}…") }
+                try {
+                    val file = withContext(Dispatchers.IO) { PcSync.downloadAppUpdate(app, config, latest) }
+                    _uiState.update {
+                        it.copy(
+                            updateDownloading = false,
+                            updateReadyPath = file.absolutePath,
+                            updateMessage = "新版本 ${latest.versionName} 已下载并通过校验，点“安装更新”完成安装。",
+                        )
+                    }
+                } catch (error: Exception) {
+                    _uiState.update {
+                        it.copy(updateDownloading = false, updateError = "下载更新失败：${error.message ?: "未知错误"}")
+                    }
+                }
+            } catch (error: Exception) {
+                _uiState.update {
+                    it.copy(
+                        updateChecking = false,
+                        updateMessage = if (manual) null else it.updateMessage,
+                        updateError = if (manual) "检查更新失败：${error.message ?: "未知错误"}" else null,
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissUpdateStatus() {
+        _uiState.update { it.copy(updateMessage = null, updateError = null) }
+    }
+
     fun importCurrentOnlinePlaylist() {
         val detail = _uiState.value.onlineDetail ?: return
         val config = PcPreferences.read(app) ?: return
@@ -523,6 +619,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         pcLastSync = PcPreferences.lastSync(app),
                     )
                 }
+                checkForAppUpdate()
             } catch (error: Exception) {
                 _uiState.update {
                     it.copy(pcBusy = false, pcMessage = null, pcError = error.message ?: "连接 PC 主库失败")

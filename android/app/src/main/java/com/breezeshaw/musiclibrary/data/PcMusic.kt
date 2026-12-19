@@ -104,6 +104,14 @@ data class OnlineImportResult(
     val unmatchedTitles: List<String>,
 )
 
+data class AppUpdateInfo(
+    val versionCode: Int,
+    val versionName: String,
+    val sha256: String,
+    val size: Long,
+    val notes: String = "",
+)
+
 class PcSyncException(message: String) : Exception(message)
 
 object PcPreferences {
@@ -496,6 +504,86 @@ object PcSync {
             unmatchedCount = json.optInt("unmatchedCount"),
             unmatchedTitles = titles,
         )
+    }
+
+    fun fetchLatestApp(config: PcServerConfig): AppUpdateInfo {
+        val json = hubRequest(config, "/app/latest.json")
+        val versionCode = json.optInt("versionCode", -1)
+        val versionName = json.optString("versionName")
+        val sha256 = json.optString("sha256").lowercase()
+        val size = json.optLong("size", -1)
+        if (versionCode <= 0 || versionName.isBlank() || !sha256.matches(Regex("[0-9a-f]{64}")) || size <= 0) {
+            throw PcSyncException("PC 返回的更新清单不完整")
+        }
+        return AppUpdateInfo(
+            versionCode = versionCode,
+            versionName = versionName,
+            sha256 = sha256,
+            size = size,
+            notes = json.optString("notes"),
+        )
+    }
+
+    private fun fileSha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(128 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * Download a newer signed APK from the authenticated PC Hub and verify its
+     * size and SHA-256 before exposing it to the PackageInstaller session.
+     */
+    fun downloadAppUpdate(context: Context, config: PcServerConfig, info: AppUpdateInfo): File {
+        val directory = File(context.cacheDir, "updates").apply { mkdirs() }
+        val target = File(directory, "shiyinku-${info.versionCode}.apk")
+        if (target.length() == info.size && fileSha256(target) == info.sha256) return target
+        val part = File(directory, "shiyinku-${info.versionCode}.apk.part")
+        part.delete()
+        val base = URL(normalizePcServer(config.server))
+        val connection = URL("${base.protocol}://${base.host}:4534/app/apk").openConnection() as HttpURLConnection
+        connection.connectTimeout = 10_000
+        connection.readTimeout = 300_000
+        connection.setRequestProperty("x-breeze-upload", sha256Hex(config.password + "breeze-upload-v1"))
+        try {
+            val status = connection.responseCode
+            if (status != HttpURLConnection.HTTP_OK) throw PcSyncException("下载 APK 失败（HTTP $status）")
+            val digest = MessageDigest.getInstance("SHA-256")
+            var total = 0L
+            connection.inputStream.use { input ->
+                part.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(128 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        digest.update(buffer, 0, read)
+                        total += read
+                    }
+                }
+            }
+            val actual = digest.digest().joinToString("") { "%02x".format(it) }
+            if (total != info.size) throw PcSyncException("更新包大小不匹配（得到 $total，应为 ${info.size}）")
+            if (actual != info.sha256) throw PcSyncException("更新包 SHA-256 校验失败，已丢弃下载文件")
+            if (target.exists()) target.delete()
+            if (!part.renameTo(target)) throw PcSyncException("无法保存更新包")
+            return target
+        } catch (error: PcSyncException) {
+            part.delete()
+            throw error
+        } catch (error: Exception) {
+            part.delete()
+            throw PcSyncException("下载更新失败：${error.message ?: "网络中断"}")
+        } finally {
+            connection.disconnect()
+        }
     }
 
     fun streamUrl(context: Context, songId: String): String? {

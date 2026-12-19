@@ -44,4 +44,13 @@
 - 通过真实 Hub HTTP 上传测试 MP3 成功：`scanCompleted=true`，Navidrome 3→4 首；删除测试文件并重扫恢复 3 首。旧伴生 Node 服务已停，未参与。
 - Android 0.10.0 安装到同一模拟器，经 forked Hub 打开在线“日曲”并点击“导入为 PC 本地歌单”：界面显示“匹配 1/220 首；未匹配 219 首…”，服务端确认本地歌单仅含 `&Z`；测试歌单已删除。
 - 新增 `test/host/library-hub.test.mjs` 4 项通过。
-- 未验证：真实 Redmi/HyperOS 上 0.10.0 的新导入按钮、DSH 完全重启后 bundle 的自动重新加载（当前为热加载成功）。
+- 当时未验证：真实 Redmi/HyperOS 上 0.10.0 的新导入按钮、DSH 完全重启后 bundle 的自动重新加载（热加载已成功）。后续 23:00 用户实际重启 DSH 后已确认自动加载成功。
+
+## 0.11.x 应用内更新验证（2026-12-20）
+
+- 在 PC 插件的 4534 Hub 实现 `GET /app/latest.json` 和 `GET /app/apk`；未认证请求为 401，认证后清单 versionCode 15/versionName 0.11.3，APK 39,011,973 字节，SHA-256 `95e26460…9817a`。Node 实际下载整包并核对哈希一致。
+- `pc/publish-apk.ps1` 从真实 APK 的 aapt2 badging 取 versionCode/versionName，复制到 `D:\AndroidDev\music-hub\apk`，生成 `latest.json`。
+- 模拟器安装 0.11.2（versionCode 14），连接过 PC 的配置已保存；启动后自动请求清单并显示“发现新版本 0.11.3”。模拟器活动网络是 MOBILE，`isActiveNetworkMetered` 为 true，所以自动阶段按设计提示“请连接非计费 Wi‑Fi 后点检查更新”，未自动耗流量下载。
+- 点“重新检查/下载”后，App 通过认证 Hub 下载 39,011,973 字节，缓存文件大小正确并显示“已下载并通过校验”；点“安装更新”首次跳到系统“允许来自此来源的应用”页面。模拟器用 appops 授予 `REQUEST_INSTALL_PACKAGES` 后返回再点，系统 PackageInstaller 显示“Do you want to update this app?”；点 UPDATE 后 `dumpsys package` 确认 versionCode=15/versionName=0.11.3。
+- 更新后重新打开 App，`shared_prefs/pc_library.xml` 仍在，连接配置没有丢失，并自动同步 PC 曲库（18 首）。再次自动检查（versionCode 相同）没有更新提示。
+- 未在真实 Redmi 上验证；HYPEROS 的安装未知应用和系统更新确认样式可能不同。正常有非计费 Wi-Fi 的手机路径应是“自动检查→自动下载→用户点安装更新→系统确认”。

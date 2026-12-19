@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -116,6 +117,15 @@ class MainActivity : ComponentActivity() {
                     onOpenOnlinePlaylist = viewModel::openOnlinePlaylist,
                     onCloseOnlinePlaylist = viewModel::closeOnlinePlaylist,
                     onImportOnlinePlaylist = viewModel::importCurrentOnlinePlaylist,
+                    onCheckUpdate = { viewModel.checkForAppUpdate(true) },
+                    onInstallUpdate = {
+                        state.updateReadyPath?.let { path ->
+                            ApkUpdateInstaller.install(this@MainActivity, path)?.let { message ->
+                                Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    onDismissUpdate = viewModel::dismissUpdateStatus,
                     onTogglePlayback = viewModel::togglePlayback,
                 )
             }
@@ -148,6 +158,9 @@ private fun LibraryScreen(
     onOpenOnlinePlaylist: (OnlinePlaylistSummary) -> Unit,
     onCloseOnlinePlaylist: () -> Unit,
     onImportOnlinePlaylist: () -> Unit,
+    onCheckUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit,
+    onDismissUpdate: () -> Unit,
     onTogglePlayback: () -> Unit,
 ) {
     val stats = remember(state.tracks) { state.tracks.stats() }
@@ -208,6 +221,12 @@ private fun LibraryScreen(
                 Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("PC 主库") })
                 Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("在线歌单") })
             }
+            UpdateBanner(
+                state = state,
+                onCheck = onCheckUpdate,
+                onInstall = onInstallUpdate,
+                onDismiss = onDismissUpdate,
+            )
             if (selectedTab == 2) {
                 OnlinePlaylistTab(
                     state = state,
@@ -234,6 +253,7 @@ private fun LibraryScreen(
                     onRenamePlaylist = onRenamePcPlaylist,
                     onRemovePlaylistSong = onRemoveFromPcPlaylist,
                     onDeletePlaylist = onDeletePcPlaylist,
+                    onCheckUpdate = onCheckUpdate,
                 )
                 return@Column
             }
