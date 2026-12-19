@@ -56,6 +56,14 @@ function safeError(value) {
     .replace(/[0-9a-f]{64,}/gi, '[redacted]')
 }
 
+function withTimeout(promise, label, timeoutMs = 20_000) {
+  let timer
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`等待${label}响应超时；如登录状态过期，请在 DSH 音乐面板的在线设置中重新登录`)), timeoutMs)
+  })
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
+}
+
 /**
  * @param {unknown} raw
  */
@@ -240,7 +248,7 @@ export function createLibraryHub(options) {
   async function onlinePlaylists(provider) {
     ipv(provider)
     const context = await onlineContext(provider)
-    const rows = await omni.myPlaylists(provider, context)
+    const rows = await withTimeout(omni.myPlaylists(provider, context), PROVIDER_LABEL[provider] || provider)
     return (Array.isArray(rows) ? rows : [])
       .filter((row) => row && !String(row.id || '').startsWith('listening-rank-') && row.type !== 'listening')
       .map((row) => ({
@@ -270,7 +278,10 @@ export function createLibraryHub(options) {
     let trackCount = summary.trackCount
     let hasMore = true
     while (hasMore && songs.length < maxSongs) {
-      const page = await omni.playlistSongsPage(provider, id, context, { limit: Math.min(200, maxSongs - songs.length), offset })
+      const page = await withTimeout(
+        omni.playlistSongsPage(provider, id, context, { limit: Math.min(200, maxSongs - songs.length), offset }),
+        PROVIDER_LABEL[provider] || provider,
+      )
       title = cleanText(page?.name, 250) || title
       trackCount = Math.max(trackCount, Number(page?.trackCount) || 0)
       const rows = Array.isArray(page?.songs) ? page.songs : []
