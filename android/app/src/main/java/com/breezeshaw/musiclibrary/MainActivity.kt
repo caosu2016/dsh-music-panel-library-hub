@@ -65,6 +65,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.breezeshaw.musiclibrary.data.LibraryStats
 import com.breezeshaw.musiclibrary.data.OnlinePlaylistSummary
 import com.breezeshaw.musiclibrary.data.PcTrack
+import com.breezeshaw.musiclibrary.data.BigPlaylistSong
 import com.breezeshaw.musiclibrary.data.Track
 import com.breezeshaw.musiclibrary.data.stats
 import com.breezeshaw.musiclibrary.ui.theme.BreezeMusicTheme
@@ -131,6 +132,12 @@ class MainActivity : ComponentActivity() {
                     onOpenOnlinePlaylist = viewModel::openOnlinePlaylist,
                     onCloseOnlinePlaylist = viewModel::closeOnlinePlaylist,
                     onImportOnlinePlaylist = viewModel::importCurrentOnlinePlaylist,
+                    onLoadBigPlaylists = viewModel::loadBigPlaylists,
+                    onOpenBigPlaylist = viewModel::openBigPlaylist,
+                    onCloseBigPlaylist = viewModel::closeBigPlaylist,
+                    onRemoveFromBigPlaylist = viewModel::removeSongFromBigPlaylist,
+                    onAddToBigPlaylist = viewModel::addOnlineSongToBigPlaylist,
+                    onPlayBigPlaylist = viewModel::playBigPlaylist,
                     onCheckUpdate = { viewModel.checkForAppUpdate(true) },
                     onInstallUpdate = {
                         state.updateReadyPath?.let { path ->
@@ -181,6 +188,12 @@ private fun LibraryScreen(
     onOpenOnlinePlaylist: (OnlinePlaylistSummary) -> Unit,
     onCloseOnlinePlaylist: () -> Unit,
     onImportOnlinePlaylist: () -> Unit,
+    onLoadBigPlaylists: () -> Unit,
+    onOpenBigPlaylist: (String) -> Unit,
+    onCloseBigPlaylist: () -> Unit,
+    onRemoveFromBigPlaylist: (BigPlaylistSong) -> Unit,
+    onAddToBigPlaylist: (String, com.breezeshaw.musiclibrary.data.OnlineSong) -> Unit,
+    onPlayBigPlaylist: (String?) -> Unit,
     onCheckUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
     onDismissUpdate: () -> Unit,
@@ -192,7 +205,10 @@ private fun LibraryScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(selectedTab, state.pcConfigured) {
-        if (selectedTab == 2 && state.pcConfigured) onRefreshOnline()
+        if (selectedTab == 2 && state.pcConfigured) {
+            onRefreshOnline()
+            onLoadBigPlaylists()
+        } else if (selectedTab == 3 && state.pcConfigured) onLoadBigPlaylists()
     }
     val filtered = remember(state.tracks, query) {
         val needle = query.trim()
@@ -225,6 +241,10 @@ private fun LibraryScreen(
                         TextButton(onClick = onRefreshOnline, enabled = state.pcConfigured && !state.onlinePlaylistsLoading) {
                             Text(if (state.onlinePlaylistsLoading) "读取中…" else "刷新歌单")
                         }
+                    } else if (selectedTab == 3) {
+                        TextButton(onClick = onLoadBigPlaylists, enabled = state.pcConfigured && !state.bigPlaylistLoading) {
+                            Text(if (state.bigPlaylistLoading) "读取中…" else "刷新大歌单")
+                        }
                     }
                 },
             )
@@ -251,6 +271,7 @@ private fun LibraryScreen(
                 Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("本机曲库") })
                 Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("PC 主库") })
                 Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("在线歌单") })
+                Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("大歌单") })
             }
             UpdateBanner(
                 state = state,
@@ -273,6 +294,18 @@ private fun LibraryScreen(
                     onOpenNeteaseLogin = onOpenNeteaseLogin,
                     onOpenQqLogin = onOpenQqLogin,
                     onPlayMixedQueuePoc = onPlayMixedQueuePoc,
+                    onAddToBigPlaylist = onAddToBigPlaylist,
+                )
+                return@Column
+            }
+            if (selectedTab == 3) {
+                BigPlaylistTab(
+                    state = state,
+                    onRefresh = onLoadBigPlaylists,
+                    onOpen = onOpenBigPlaylist,
+                    onClose = onCloseBigPlaylist,
+                    onRemoveSong = onRemoveFromBigPlaylist,
+                    onPlay = onPlayBigPlaylist,
                 )
                 return@Column
             }

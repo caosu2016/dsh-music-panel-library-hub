@@ -123,6 +123,16 @@
 - 模拟器（versionCode 28）在已准备好的页面点击进入官方登录窗，再点「账密登录」，页面出现“请输入QQ号”“请输入密码”“找回密码”“已阅读并同意 服务协议 和 隐私政策”及登录按钮。截图 `D:\AndroidDev\qq-password-form.png`；无崩溃，未跳官方 APP。
 - **真机验证通过（2026-12-20）**：QQ 官方网页账密登录提示“风险环境”失败；改用官方扫码授权（手机截图后 QQ 扫一扫相册入口）完成登录。页面显示「QQ 音乐已登录」并刷新到 QQ 歌单，之后此前被跳过的 QQ 歌曲能正常完整播放；登录态加密保存和手机取流验证通过。首次刷新出现一次 QQ 上游 500，重试后恢复。
 
+### 0.12.0-poc15：大歌单列表、手机增删和整单播放
+
+- 用 PC Hub 新的 `/big-playlists` API 从网易云 19 首临时歌单创建大歌单；模拟器安装 POC15（versionCode 30），全新「大歌单」tab 显示「开发测试大歌单 ·19 首」；详情显示 19 条歌曲、播放与移除按钮。
+- 点第一条移除：界面变 18 首，提示已移除《ハルジオン - Halzion》，PC Hub `/big-playlists` 同时返回 18。
+- 在网易云「BreezeShaw喜欢的音乐」详情点第一首「加入大歌单」，弹窗显示「开发测试大歌单（18 首）」；选择后提示已加入，PC Hub 恢复 19 首。
+- 在详情点「播放大歌单」：18 首候选中得到 9 首可播放（手机本机 0、PC 2、手机在线 7），跳过 9；Media3 `queue size=9`、`PLAYING`、当前《Da Capo / HOYO-MiX》。没有 12 首上限；按整张歌单从第一首解析。
+- 截图：`D:\AndroidDev\bigplaylist-list.png`、`bigplaylist-detail.png`、`bigplaylist-dialog.png`、`bigplaylist-admin.png`。
+- 测试创建的临时大歌单已通过 API 删除。PC 管理页已确认可加载、列表可见。
+- 环境副作用：为加载 Hub 新模块重载音乐插件后 QQ 在线源超时（重载前正常），网易云正常。需要完整重启 DSH；必要时在 PC 音乐面板重新授权 QQ。该超时不是大歌单接口错误。
+
 ### 0.12.0-poc8：Media3 播放错误自动跳过（仅构建，待验证）
 
 - `playOnlineQueueFrom`/`playMixedQueuePoc` 设置 `autoSkipBudget`；`Player.Listener.onPlayerError` 在还有下一项时 `seekToNextMediaItem()`，并用 `onlineImportMessage` 提示。

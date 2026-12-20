@@ -16,6 +16,9 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import com.breezeshaw.musiclibrary.data.PcPreferences
 import com.breezeshaw.musiclibrary.data.PcPlaylist
+import com.breezeshaw.musiclibrary.data.BigPlaylist
+import com.breezeshaw.musiclibrary.data.BigPlaylistSong
+import com.breezeshaw.musiclibrary.data.BigPlaylistSummary
 import com.breezeshaw.musiclibrary.data.PcSync
 import com.breezeshaw.musiclibrary.data.PcSyncWorker
 import com.breezeshaw.musiclibrary.data.PcTrack
@@ -67,6 +70,14 @@ data class LibraryUiState(
     val onlineError: String? = null,
     val onlineImporting: Boolean = false,
     val onlineImportMessage: String? = null,
+    val bigPlaylists: List<BigPlaylistSummary> = emptyList(),
+    val bigPlaylistsLoaded: Boolean = false,
+    val bigPlaylistLoading: Boolean = false,
+    val bigPlaylistDetailLoading: Boolean = false,
+    val bigPlaylistDetail: BigPlaylist? = null,
+    val bigPlaylistBusy: Boolean = false,
+    val bigPlaylistError: String? = null,
+    val bigPlaylistMessage: String? = null,
     val neteaseLoggedIn: Boolean = false,
     val neteaseLoginVisible: Boolean = false,
     val neteaseLoginQrUrl: String? = null,
@@ -704,6 +715,156 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeOnlinePlaylist() {
         _uiState.update { it.copy(onlineDetail = null, onlineDetailLoading = false, onlineError = null, onlineImportMessage = null) }
+    }
+
+    fun loadBigPlaylists() {
+        val config = PcPreferences.read(app) ?: return
+        if (_uiState.value.bigPlaylistLoading) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(bigPlaylistLoading = true, bigPlaylistError = null) }
+            try {
+                val list = withContext(Dispatchers.IO) { PcSync.fetchBigPlaylists(config) }
+                _uiState.update { it.copy(bigPlaylists = list, bigPlaylistsLoaded = true, bigPlaylistLoading = false) }
+            } catch (error: Exception) {
+                _uiState.update { it.copy(bigPlaylistLoading = false, bigPlaylistError = "读取大歌单失败：${error.message ?: "未知错误"}") }
+            }
+        }
+    }
+
+    fun openBigPlaylist(id: String) {
+        val config = PcPreferences.read(app) ?: return
+        if (_uiState.value.bigPlaylistDetailLoading) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(bigPlaylistDetailLoading = true, bigPlaylistError = null, bigPlaylistMessage = null, bigPlaylistDetail = null)
+            }
+            try {
+                val detail = withContext(Dispatchers.IO) { PcSync.fetchBigPlaylist(config, id) }
+                _uiState.update { it.copy(bigPlaylistDetail = detail, bigPlaylistDetailLoading = false) }
+            } catch (error: Exception) {
+                _uiState.update {
+                    it.copy(bigPlaylistDetailLoading = false, bigPlaylistError = "读取大歌单失败：${error.message ?: "未知错误"}")
+                }
+            }
+        }
+    }
+
+    fun closeBigPlaylist() {
+        _uiState.update {
+            it.copy(bigPlaylistDetail = null, bigPlaylistDetailLoading = false, bigPlaylistError = null, bigPlaylistMessage = null)
+        }
+    }
+
+    fun addOnlineSongToBigPlaylist(playlistId: String, song: OnlineSong) {
+        val config = PcPreferences.read(app) ?: return
+        if (_uiState.value.bigPlaylistBusy) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(bigPlaylistBusy = true, bigPlaylistError = null, bigPlaylistMessage = null) }
+            try {
+                val change = withContext(Dispatchers.IO) { PcSync.addSongToBigPlaylist(config, playlistId, song) }
+                val target = _uiState.value.bigPlaylists.firstOrNull { it.id == playlistId }
+                _uiState.update { state ->
+                    state.copy(
+                        bigPlaylistBusy = false,
+                        bigPlaylists = state.bigPlaylists.map {
+                            if (it.id == playlistId) it.copy(songCount = change.playlist.songs.size) else it
+                        },
+                        bigPlaylistDetail = if (state.bigPlaylistDetail?.id == playlistId) change.playlist else state.bigPlaylistDetail,
+                        bigPlaylistMessage = if (change.added > 0) {
+                            "已将“${song.title}”加入大歌单“${target?.name ?: change.playlist.name}”。"
+                        } else {
+                            "“${song.title}”已经在大歌单“${target?.name ?: change.playlist.name}”中。"
+                        },
+                    )
+                }
+            } catch (error: Exception) {
+                _uiState.update {
+                    it.copy(bigPlaylistBusy = false, bigPlaylistError = "添加到大歌单失败：${error.message ?: "未知错误"}")
+                }
+            }
+        }
+    }
+
+    fun removeSongFromBigPlaylist(song: BigPlaylistSong) {
+        val config = PcPreferences.read(app) ?: return
+        val detail = _uiState.value.bigPlaylistDetail ?: return
+        if (_uiState.value.bigPlaylistBusy) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(bigPlaylistBusy = true, bigPlaylistError = null, bigPlaylistMessage = null) }
+            try {
+                val change = withContext(Dispatchers.IO) {
+                    PcSync.removeSongFromBigPlaylist(config, detail.id, song.key)
+                }
+                _uiState.update { state ->
+                    state.copy(
+                        bigPlaylistBusy = false,
+                        bigPlaylistDetail = change.playlist,
+                        bigPlaylists = state.bigPlaylists.map {
+                            if (it.id == detail.id) it.copy(songCount = change.playlist.songs.size) else it
+                        },
+                        bigPlaylistMessage = if (change.removed > 0) {
+                            "已从大歌单“${detail.name}”移除“${song.title}”。"
+                        } else {
+                            "“${song.title}”已不在大歌单“${detail.name}”中。"
+                        },
+                    )
+                }
+            } catch (error: Exception) {
+                _uiState.update {
+                    it.copy(bigPlaylistBusy = false, bigPlaylistError = "从大歌单删除失败：${error.message ?: "未知错误"}")
+                }
+            }
+        }
+    }
+
+    /**
+     * The saved big playlist has online-only rows, so resolve each remaining
+     * row with the same local-phone -> PC -> online priority as the small
+     * mobile queue, then put the playable results into one native Media3 queue.
+     */
+    fun playBigPlaylist(startKey: String? = null) {
+        val detail = _uiState.value.bigPlaylistDetail ?: return
+        if (_uiState.value.bigPlaylistBusy) return
+        val start = if (startKey == null) 0 else detail.songs.indexOfFirst { it.key == startKey }.coerceAtLeast(0)
+        val candidates = detail.songs.drop(start)
+        if (candidates.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(bigPlaylistBusy = true, bigPlaylistError = null, bigPlaylistMessage = "正在解析大歌单“${detail.name}”…")
+            }
+            try {
+                val items = ArrayList<PlaybackItem>()
+                var skipped = 0
+                for ((index, candidate) in candidates.withIndex()) {
+                    if (index % 10 == 0) {
+                        _uiState.update {
+                            it.copy(bigPlaylistMessage = "正在解析大歌单“${detail.name}”：$index/${candidates.size}…")
+                        }
+                    }
+                    val item = withContext(Dispatchers.IO) { resolveMobileItem(candidate.toOnlineSong()) }
+                    if (item == null) skipped++ else items += item
+                }
+                if (items.isEmpty()) throw IllegalStateException("这些歌曲都没有当前可用的完整播放地址")
+                val active = playbackController() ?: throw IllegalStateException("播放器尚未就绪")
+                active.setMediaItems(items.map(::mediaItem), 0, 0)
+                autoSkipBudget = maxOf(0, items.size - 1)
+                active.prepare()
+                active.play()
+                val phoneCount = items.count { it.key.startsWith("local:") }
+                val pcCount = items.count { it.key.startsWith("pc:") }
+                val onlineCount = items.size - phoneCount - pcCount
+                _uiState.update {
+                    it.copy(
+                        bigPlaylistBusy = false,
+                        bigPlaylistMessage = "大歌单“${detail.name}”：${items.size} 首可播放（手机本机 $phoneCount、PC $pcCount、手机在线 $onlineCount），跳过 $skipped 首。",
+                    )
+                }
+            } catch (error: Exception) {
+                _uiState.update {
+                    it.copy(bigPlaylistBusy = false, bigPlaylistError = "播放大歌单失败：${error.message ?: "未知错误"}")
+                }
+            }
+        }
     }
 
     private fun isUpdateNetworkUnmetered(): Boolean = try {

@@ -62,6 +62,50 @@ data class PcPlaylist(
     val changed: String = "",
 )
 
+data class BigPlaylistSummary(
+    val id: String,
+    val name: String,
+    val songCount: Int,
+    val updatedAt: Long = 0,
+)
+
+data class BigPlaylistSong(
+    val key: String,
+    val provider: String,
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationMs: Long,
+    val coverUrl: String,
+    val externalUrl: String,
+) {
+    fun toOnlineSong(): OnlineSong = OnlineSong(
+        provider = provider,
+        id = id,
+        title = title,
+        artist = artist,
+        album = album,
+        durationMs = durationMs,
+        coverUrl = coverUrl,
+        externalUrl = externalUrl,
+    )
+}
+
+data class BigPlaylist(
+    val id: String,
+    val name: String,
+    val songs: List<BigPlaylistSong>,
+    val updatedAt: Long = 0,
+)
+
+data class BigPlaylistChange(
+    val playlist: BigPlaylist,
+    val added: Int = 0,
+    val duplicates: Int = 0,
+    val removed: Int = 0,
+)
+
 data class OnlinePlaylistSummary(
     val provider: String,
     val id: String,
@@ -401,20 +445,30 @@ object PcSync {
         return client.fetchPlaylists()
     }
 
-    private fun hubRequest(config: PcServerConfig, pathAndQuery: String, method: String = "GET"): JSONObject {
+    private fun hubRequest(
+        config: PcServerConfig,
+        pathAndQuery: String,
+        method: String = "GET",
+        body: JSONObject? = null,
+    ): JSONObject {
         val base = URL(normalizePcServer(config.server))
         val connection = URL("${base.protocol}://${base.host}:4534$pathAndQuery").openConnection() as HttpURLConnection
         connection.connectTimeout = 10_000
         connection.readTimeout = 150_000
         connection.requestMethod = method
         connection.setRequestProperty("x-breeze-upload", sha256Hex(config.password + "breeze-upload-v1"))
+        if (body != null) {
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        }
         try {
+            if (body != null) connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
             val text = (if (status in 200..299) connection.inputStream else connection.errorStream)
                 ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             val json = try { JSONObject(text) } catch (error: Exception) { JSONObject() }
             if (status !in 200..299 || !json.optBoolean("ok")) {
-                throw PcSyncException(json.optString("error").ifEmpty { "读取在线歌单失败（HTTP $status）" })
+                throw PcSyncException(json.optString("error").ifEmpty { "PC Hub 请求失败（HTTP $status）" })
             }
             return json
         } finally {
@@ -503,6 +557,98 @@ object PcSync {
             matchedCount = json.optInt("matchedCount"),
             unmatchedCount = json.optInt("unmatchedCount"),
             unmatchedTitles = titles,
+        )
+    }
+
+    private fun bigPlaylistSong(row: JSONObject): BigPlaylistSong = BigPlaylistSong(
+        key = row.optString("key"),
+        provider = row.optString("provider"),
+        id = row.optString("id"),
+        title = row.optString("title").ifBlank { "未命名歌曲" },
+        artist = row.optString("artist").ifBlank { "未知歌手" },
+        album = row.optString("album"),
+        durationMs = row.optLong("durationMs"),
+        coverUrl = row.optString("coverUrl"),
+        externalUrl = row.optString("externalUrl"),
+    )
+
+    private fun bigPlaylist(row: JSONObject): BigPlaylist {
+        val rows = row.optJSONArray("songs") ?: JSONArray()
+        val songs = ArrayList<BigPlaylistSong>()
+        for (index in 0 until rows.length()) {
+            val song = rows.optJSONObject(index) ?: continue
+            songs += bigPlaylistSong(song)
+        }
+        return BigPlaylist(
+            id = row.optString("id"),
+            name = row.optString("name").ifBlank { "未命名大歌单" },
+            songs = songs,
+            updatedAt = row.optLong("updatedAt"),
+        )
+    }
+
+    fun fetchBigPlaylists(config: PcServerConfig): List<BigPlaylistSummary> {
+        val rows = hubRequest(config, "/big-playlists").optJSONArray("playlists") ?: JSONArray()
+        val result = ArrayList<BigPlaylistSummary>()
+        for (index in 0 until rows.length()) {
+            val row = rows.optJSONObject(index) ?: continue
+            val id = row.optString("id")
+            if (id.isEmpty()) continue
+            result += BigPlaylistSummary(
+                id = id,
+                name = row.optString("name").ifBlank { "未命名大歌单" },
+                songCount = row.optInt("songCount"),
+                updatedAt = row.optLong("updatedAt"),
+            )
+        }
+        return result
+    }
+
+    fun fetchBigPlaylist(config: PcServerConfig, playlistId: String): BigPlaylist {
+        val json = hubRequest(
+            config,
+            "/big-playlist?id=" + URLEncoder.encode(playlistId, "UTF-8"),
+        )
+        return bigPlaylist(json.optJSONObject("playlist") ?: JSONObject())
+    }
+
+    fun addSongToBigPlaylist(
+        config: PcServerConfig,
+        playlistId: String,
+        song: OnlineSong,
+    ): BigPlaylistChange {
+        val row = JSONObject()
+            .put("provider", song.provider)
+            .put("id", song.id)
+            .put("title", song.title)
+            .put("artist", song.artist)
+            .put("album", song.album)
+            .put("durationMs", song.durationMs)
+            .put("coverUrl", song.coverUrl)
+            .put("externalUrl", song.externalUrl)
+        val body = JSONObject()
+            .put("id", playlistId)
+            .put("songs", JSONArray().put(row))
+        val json = hubRequest(config, "/big-playlist/songs/add", "POST", body)
+        return BigPlaylistChange(
+            playlist = bigPlaylist(json.optJSONObject("playlist") ?: JSONObject()),
+            added = json.optInt("added"),
+            duplicates = json.optInt("duplicates"),
+        )
+    }
+
+    fun removeSongFromBigPlaylist(
+        config: PcServerConfig,
+        playlistId: String,
+        songKey: String,
+    ): BigPlaylistChange {
+        val body = JSONObject()
+            .put("id", playlistId)
+            .put("keys", JSONArray().put(songKey))
+        val json = hubRequest(config, "/big-playlist/songs/remove", "POST", body)
+        return BigPlaylistChange(
+            playlist = bigPlaylist(json.optJSONObject("playlist") ?: JSONObject()),
+            removed = json.optInt("removed"),
         )
     }
 

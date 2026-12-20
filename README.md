@@ -204,6 +204,18 @@ SHA-256：`46150652E8AFADC71EC5044BC5746811EBC216519042CB7F772CC4F8FA6044FF`
 - `applicationId` 与包名保持 `com.breezeshaw.musiclibrary`，签名不变，可覆盖安装并保留现有登录状态；不用重新登录 QQ/网易云。
 - `aapt dump badging` 已确认 `application-label:'独乐库'`、versionCode 29、versionName `0.12.0-poc14`。APK 文件仍名为 `shiyinku-...` 只是为兼容既有产物路径，桌面显示名已是独乐库。
 
+### 0.12.0-poc15：可保存、可增删的「大歌单」
+
+APK：[dist/shiyinku-0.12.0-poc15.apk](dist/shiyinku-0.12.0-poc15.apk)  
+SHA-256：`CCEDB805CC91898C721829BA7DB0BC5E736AF3A3BBC07D6E3B1165756E7651B3`
+
+- PC Hub 新增独立大歌单存储和 API：多 QQ/网易云来源合并、按 `provider:id` 去重、重命名、删除、逐首增删、跨重启持久化。
+- PC 管理页面：[打开方式与操作说明](docs/big-playlists.md)。双开 `pc/open-big-playlist-admin.cmd` 后，在浏览器新建/合并/整理大歌单。
+- Android 新增「大歌单」标签：查看列表、详情、整单播放或从某首开始播放、移除单曲；在线歌单的歌曲行新增「加入大歌单」选择弹窗。
+- 手机端不提供复杂合并/排序；手机添加/删除通过 PC Hub 立即保存。
+- 验证：PC API 单测通过；模拟器实际用网易云 19 首临时大歌单验证列表、移除到 18、从在线歌单加回 19、整单解析队列 9 首可播（PC 2、在线 7）并进入原 ExoPlayer。测试后临时大歌单已删除。
+- 已知问题：为加载新 Hub 模块重载音乐插件后，当前环境的 QQ 在线源超时（重载前正常、网易云正常）。需要完整退出并重开 DSH 恢复，必要时在 PC 在线设置重新授权 QQ。
+
 ## 验证状态（2026-12-19）
 
 已在 Android 16 x86_64 模拟器和本机真实 DSH/Navidrome 环境验证：

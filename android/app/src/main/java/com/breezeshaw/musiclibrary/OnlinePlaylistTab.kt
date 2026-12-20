@@ -17,15 +17,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -35,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.breezeshaw.musiclibrary.data.OnlinePlaylistDetail
 import com.breezeshaw.musiclibrary.data.OnlinePlaylistSummary
 import com.breezeshaw.musiclibrary.data.OnlineSong
+import com.breezeshaw.musiclibrary.data.BigPlaylistSummary
 import com.breezeshaw.musiclibrary.data.PcTrack
 
 private fun providerLabel(provider: String): String = when (provider) {
@@ -73,6 +81,7 @@ internal fun OnlinePlaylistTab(
     onCancelNeteaseLogin: () -> Unit,
     onOpenNeteaseLogin: () -> Unit,
     onOpenQqLogin: () -> Unit,
+    onAddToBigPlaylist: (String, OnlineSong) -> Unit,
     onPlayMixedQueuePoc: () -> Unit,
 ) {
     val detail = state.onlineDetail
@@ -80,6 +89,7 @@ internal fun OnlinePlaylistTab(
         OnlinePlaylistDetailView(
             detail, state.pcTracks, state.onlineError, state.onlineImporting, state.onlineImportMessage,
             onClosePlaylist, onImport, onPlayPc, onPlayNetease, onPlayQq,
+            state.bigPlaylists, state.bigPlaylistMessage, state.bigPlaylistError, onAddToBigPlaylist,
         )
         return
     }
@@ -206,9 +216,44 @@ private fun OnlinePlaylistDetailView(
     onPlayPc: (PcTrack) -> Unit,
     onPlayNetease: (OnlineSong) -> Unit,
     onPlayQq: (OnlineSong) -> Unit,
+    bigPlaylists: List<BigPlaylistSummary>,
+    bigPlaylistMessage: String?,
+    bigPlaylistError: String?,
+    onAddToBigPlaylist: (String, OnlineSong) -> Unit,
 ) {
     val context = LocalContext.current
     val matches = remember(detail.songs, pcTracks) { detail.songs.map { matchPcTrack(it, pcTracks) } }
+    var addTargetSong by remember { mutableStateOf<OnlineSong?>(null) }
+    addTargetSong?.let { song ->
+        AlertDialog(
+            onDismissRequest = { addTargetSong = null },
+            title = { Text("加入大歌单") },
+            text = {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    Text(song.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (bigPlaylists.isEmpty()) {
+                        Text(
+                            "还没有大歌单。请先在 PC 端创建，然后回来刷新在线歌单页。",
+                            modifier = Modifier.padding(top = 10.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        bigPlaylists.forEach { playlist ->
+                            TextButton(
+                                onClick = {
+                                    onAddToBigPlaylist(playlist.id, song)
+                                    addTargetSong = null
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("${playlist.name}（${playlist.songCount} 首）") }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { addTargetSong = null }) { Text("取消") } },
+        )
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -251,6 +296,16 @@ private fun OnlinePlaylistDetailView(
             }
         }
         error?.let { OnlineErrorSurface(it) }
+        bigPlaylistError?.let { OnlineErrorSurface(it) }
+        bigPlaylistMessage?.let { message ->
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+            ) {
+                Text(message, modifier = Modifier.padding(10.dp), color = MaterialTheme.colorScheme.onSecondaryContainer, style = MaterialTheme.typography.bodySmall)
+            }
+        }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 16.dp),
@@ -295,6 +350,7 @@ private fun OnlinePlaylistDetailView(
                                 enabled = song.externalUrl.isNotBlank(),
                             ) { Text("原页面") }
                         }
+                        TextButton(onClick = { addTargetSong = song }) { Text("加入大歌单") }
                     }
                 }
             }
