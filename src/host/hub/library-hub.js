@@ -22,6 +22,7 @@ import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { requestJson } from '../providers/navidrome/auth.js'
 import { createBigPlaylists } from './big-playlists.js'
+import { createBigPlaylistCloudSync } from './big-playlist-cloud.js'
 
 export const HUB_CONFIG_FILE = 'library-hub.json'
 const TOKEN_SUFFIX = 'breeze-upload-v1'
@@ -258,6 +259,26 @@ export function createLibraryHub(options) {
   let server = null
   let closed = false
   const bigPlaylists = createBigPlaylists({ dir })
+  const bigPlaylistCloud = createBigPlaylistCloudSync({ dir })
+  let cloudBackupTimer = null
+  let cloudBackupChain = Promise.resolve()
+
+  function runBigPlaylistCloudBackup() {
+    const job = cloudBackupChain.then(() => bigPlaylistCloud.backup())
+    cloudBackupChain = job.catch(() => {})
+    return job
+  }
+
+  function scheduleBigPlaylistCloudBackup() {
+    if (cloudBackupTimer) clearTimeout(cloudBackupTimer)
+    cloudBackupTimer = setTimeout(() => {
+      cloudBackupTimer = null
+      void runBigPlaylistCloudBackup()
+        .then((result) => log?.info?.('大歌单已备份到 OneDrive', { bytes: result.fileBytes, backupAt: result.backupAt }))
+        .catch((error) => log?.warn?.('大歌单在线备份失败', { error: String(error?.message || error) }))
+    }, 1500)
+    cloudBackupTimer.unref?.()
+  }
 
   function getNavidromeSession() {
     return providerStore.session('navidrome')
@@ -526,6 +547,27 @@ export function createLibraryHub(options) {
         return
       }
       if (!(await authorized(request))) return sendJson(response, 401, { ok: false, error: 'Unauthorized' })
+      if (
+        request.method !== 'GET' &&
+        url.pathname.startsWith('/big-playlist') &&
+        !url.pathname.startsWith('/big-playlists/cloud/')
+      ) {
+        response.once('finish', () => {
+          if (response.statusCode === 200) scheduleBigPlaylistCloudBackup()
+        })
+      }
+      if (request.method === 'GET' && url.pathname === '/big-playlists/cloud/status') {
+        return sendJson(response, 200, { ok: true, ...(await bigPlaylistCloud.status()) })
+      }
+      if (request.method === 'POST' && url.pathname === '/big-playlists/cloud/backup') {
+        const result = await runBigPlaylistCloudBackup()
+        return sendJson(response, 200, { ok: true, ...result })
+      }
+      if (request.method === 'POST' && url.pathname === '/big-playlists/cloud/restore') {
+        const result = await bigPlaylistCloud.restore()
+        bigPlaylists.invalidate()
+        return sendJson(response, 200, { ok: true, ...result, playlists: await bigPlaylists.list() })
+      }
       if (request.method === 'GET' && url.pathname === '/online/playlists') {
         const provider = String(url.searchParams.get('provider') || '').toLowerCase()
         return sendJson(response, 200, { ok: true, provider, playlists: await onlinePlaylists(provider) })

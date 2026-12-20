@@ -38,6 +38,12 @@
     <p class="muted">按 QQ/网易云歌曲身份去重；已经在大歌单里的歌曲保持原位置。合并会完整读取来源歌单，歌单很长时请稍等。</p>
   </div>
   <div class="card">
+    <h2>在线备份与恢复</h2>
+    <p class="muted">大歌单快照保存在你已登录的 OneDrive 的「独乐库备份」文件夹。修改后会后台自动备份；也可在这里立即备份或从云端恢复。</p>
+    <div class="row"><button onclick="cloudBackup()">立即在线备份</button><button class="light" onclick="cloudRestore()">从云端恢复</button></div>
+    <p id="cloudState" class="muted">正在读取备份状态…</p>
+  </div>
+  <div class="card">
     <h2>管理已有大歌单</h2>
     <div id="playlists" class="muted">正在读取…</div>
     <div id="detail"></div>
@@ -67,7 +73,7 @@ async function loadAll(){
   document.getElementById('tokenState').textContent = token ? '本机管理入口已验证；连接令牌不会显示在这里。' : '没有连接令牌，请关闭本页，从 DSH 音乐面板顶栏或设置页的「大歌单管理」按钮打开。'
   if(!token)return
   try{
-    await Promise.all([loadSources(), loadPlaylists()])
+    await Promise.all([loadSources(), loadPlaylists(), loadCloudState()])
   }catch(e){log('读取失败：'+e.message,true)}
 }
 async function loadSources(){
@@ -127,6 +133,19 @@ async function dedupeBig(){
   if(!confirm('把当前大歌单里保守判定为同一首歌的 QQ/网易云条目合并成一首，并保留另一平台作为备用音源？不会删除原始在线歌单。'))return
   try{log('正在检查跨平台重复…');const j=await api('/big-playlist/dedupe','POST',{id:selectedPlaylist.id});log(`跨平台去重完成：合并 ${j.merged} 首，现有 ${j.playlist.songs.length} 首`);await loadPlaylists();await openBig(selectedPlaylist.id)}
   catch(e){log('跨平台去重失败：'+e.message,true)}
+}
+async function cloudBackup(){
+  try{log('正在备份到 OneDrive…');const j=await api('/big-playlists/cloud/backup','POST',{});log(`在线备份完成（${j.fileBytes} 字节）`);await loadCloudState()}
+  catch(e){log('在线备份失败：'+e.message,true)}
+}
+async function cloudRestore(){
+  if(!confirm('用 OneDrive 云端的快照覆盖当前本机大歌单？当前文件会先自动留一份本地备份。'))return
+  try{log('正在从 OneDrive 恢复…');const j=await api('/big-playlists/cloud/restore','POST',{});log(`已从云端恢复：${j.playlistCount} 个大歌单、${j.songCount} 首`);selectedPlaylist=null;document.getElementById('detail').innerHTML='';await loadPlaylists()}
+  catch(e){log('云端恢复失败：'+e.message,true)}
+}
+async function loadCloudState(){
+  try{const j=await api('/big-playlists/cloud/status');document.getElementById('cloudState').textContent=j.backupAt?`最近备份：${new Date(j.backupAt).toLocaleString()}（${j.songCount} 首） · ${j.cloudDir}`:`云端目录：${j.cloudDir}（尚无备份）`}
+  catch(e){document.getElementById('cloudState').textContent='读取备份状态失败：'+e.message}
 }
 async function renameBig(id){
   const name=prompt('新的大歌单名称'); if(name===null)return

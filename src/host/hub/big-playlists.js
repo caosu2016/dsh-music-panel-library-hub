@@ -303,5 +303,9 @@ export function createBigPlaylists({ dir, now = Date.now }) {
     return { playlist: copy(row), removed }
   }
 
-  return { list, get, create, rename, remove, addSongs, removeSongs, dedupeCrossProvider }
+  function invalidate() {
+    cache = null
+  }
+
+  return { list, get, create, rename, remove, addSongs, removeSongs, dedupeCrossProvider, invalidate }
 }
