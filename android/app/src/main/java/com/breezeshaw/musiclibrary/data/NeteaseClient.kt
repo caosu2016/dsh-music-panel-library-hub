@@ -1,6 +1,7 @@
 package com.breezeshaw.musiclibrary.data
 
 import org.json.JSONObject
+import android.content.Context
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -22,7 +23,7 @@ data class NeteaseStream(
 object NeteaseClient {
     private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36"
 
-    fun resolveSong(id: String): NeteaseStream {
+    fun resolveSong(context: Context, id: String): NeteaseStream {
         val ids = URLEncoder.encode("[$id]", Charsets.UTF_8.name())
         val connection = URL("https://music.163.com/api/song/enhance/player/url/v1?encodeType=mp3&level=standard&ids=$ids")
             .openConnection() as HttpURLConnection
@@ -30,6 +31,9 @@ object NeteaseClient {
         connection.readTimeout = 25_000
         connection.setRequestProperty("User-Agent", USER_AGENT)
         connection.setRequestProperty("Referer", "https://music.163.com/")
+        NeteaseSessionStore.read(context)?.takeIf { it.isNotBlank() }?.let {
+            connection.setRequestProperty("Cookie", it)
+        }
         try {
             val status = connection.responseCode
             val text = (if (status in 200..299) connection.inputStream else connection.errorStream)

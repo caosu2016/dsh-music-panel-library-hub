@@ -24,8 +24,8 @@ android {
         applicationId = "com.breezeshaw.musiclibrary"
         minSdk = 29
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.12.0-poc"
+        versionCode = 17
+        versionName = "0.12.0-poc2"
         buildConfigField("String", "DEFAULT_PC_SERVER", quotedBuildValue(privateBuildValue("shiyinku.pc.server")))
         buildConfigField("String", "DEFAULT_PC_USERNAME", quotedBuildValue(privateBuildValue("shiyinku.pc.username")))
         buildConfigField("String", "DEFAULT_PC_PASSWORD", quotedBuildValue(privateBuildValue("shiyinku.pc.password")))
@@ -73,5 +73,6 @@ dependencies {
     implementation("androidx.media3:media3-session:1.8.0")
     implementation("androidx.work:work-runtime-ktx:2.10.5")
     implementation("androidx.datastore:datastore-preferences:1.1.7")
+    implementation("com.google.zxing:core:3.5.3")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

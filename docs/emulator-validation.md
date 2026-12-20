@@ -62,3 +62,9 @@
 - 模拟器实测：「在线歌单 → 网易云音乐 日曲（151 首）→ チームの地力 → 手机直连（试验）」。`dumpsys media_session` 显示包 `com.breezeshaw.musiclibrary` 状态 `PLAYING`、metadata「チームの地力 / 林ゆうき」，位置 5.975s→18.550s→21.558s 持续推进；logcat 无播放异常。
 - 验证截图：`D:\AndroidDev\netease-poc.png`。
 - 未验证/未实现：手机扫码或网页登录、会员曲、QQ 音乐、统一播放队列/大歌单、后台熄屏切歌。网易云第三方接口有不稳定/失效风险。
+
+### 0.12.0-poc2：网易云二维码登录面板
+
+- 实测已安装 0.12.0-poc2（versionCode 17），进入「在线歌单」点击「网易云登录」，界面显示 250dp 二维码和“请打开网易云音乐 App，扫描二维码登录”。二维码由 APK 本地 ZXing 按 `https://music.163.com/login?codekey=<unikey>` 生成；`unikey` 来自 `https://music.163.com/api/login/qrcode/unikey?type=3`。
+- 截图：`D:\AndroidDev\netease-login.png`。点击“取消”后面板消失、恢复登录按钮，logcat 无异常。
+- 新增 Android Keystore AES-GCM 的 `NeteaseSessionStore` 和登录轮询状态机；扫码 success、Cookie 收到后的播放权与会员曲未在本次自动验证（需要真实网易云账号扫描）。

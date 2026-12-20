@@ -68,6 +68,8 @@ internal fun OnlinePlaylistTab(
     onImport: () -> Unit,
     onPlayPc: (PcTrack) -> Unit,
     onPlayNetease: (OnlineSong) -> Unit,
+    onStartNeteaseLogin: () -> Unit,
+    onCancelNeteaseLogin: () -> Unit,
 ) {
     val detail = state.onlineDetail
     if (detail != null) {
@@ -94,7 +96,13 @@ internal fun OnlinePlaylistTab(
             TextButton(onClick = onRefresh, enabled = state.pcConfigured && !state.onlinePlaylistsLoading) {
                 Text(if (state.onlinePlaylistsLoading) "读取中…" else "刷新")
             }
+            if (state.neteaseLoggedIn) {
+                Text("网易云已登录", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            } else {
+                TextButton(onClick = onStartNeteaseLogin) { Text("网易云登录") }
+            }
         }
+        NeteaseLoginPanel(state, onCancel = onCancelNeteaseLogin)
         if (!state.pcConfigured) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("请先到“PC 主库”页连接 PC 主库和在线助手。", color = MaterialTheme.colorScheme.onSurfaceVariant)

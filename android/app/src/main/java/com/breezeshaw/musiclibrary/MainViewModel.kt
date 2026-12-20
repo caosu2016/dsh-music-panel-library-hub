@@ -24,10 +24,14 @@ import com.breezeshaw.musiclibrary.data.OnlinePlaylistSummary
 import com.breezeshaw.musiclibrary.data.OnlineSong
 import com.breezeshaw.musiclibrary.data.AppUpdateInfo
 import com.breezeshaw.musiclibrary.data.NeteaseClient
+import com.breezeshaw.musiclibrary.data.NeteaseAuthClient
+import com.breezeshaw.musiclibrary.data.NeteaseSessionStore
 import com.breezeshaw.musiclibrary.data.normalizePcServer
 import com.breezeshaw.musiclibrary.data.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -60,6 +64,10 @@ data class LibraryUiState(
     val onlineError: String? = null,
     val onlineImporting: Boolean = false,
     val onlineImportMessage: String? = null,
+    val neteaseLoggedIn: Boolean = false,
+    val neteaseLoginVisible: Boolean = false,
+    val neteaseLoginQrUrl: String? = null,
+    val neteaseLoginStatus: String? = null,
     val updateInfo: AppUpdateInfo? = null,
     val updateChecking: Boolean = false,
     val updateDownloading: Boolean = false,
@@ -84,6 +92,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
     private val app = application
+    private var neteaseLoginJob: Job? = null
     private val controllerReady = CompletableDeferred<MediaController>()
     private val controllerFuture: ListenableFuture<MediaController>
     private var controller: MediaController? = null
@@ -146,6 +155,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     pcServer = config?.server.orEmpty(),
                     pcConfigured = config != null,
                     pcLastSync = PcPreferences.lastSync(app),
+                    neteaseLoggedIn = NeteaseSessionStore.read(app) != null,
                 )
             }
             if (config != null) {
@@ -200,7 +210,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(onlineError = null) }
             try {
-                val stream = withContext(Dispatchers.IO) { NeteaseClient.resolveSong(song.id) }
+                val stream = withContext(Dispatchers.IO) { NeteaseClient.resolveSong(app, song.id) }
                 if (stream.trialOnly) {
                     _uiState.update { it.copy(onlineError = "“${song.title}”当前只能取得试听片段；登录/VIP 权限支持尚未接入。") }
                     return@launch
@@ -215,6 +225,68 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(onlineError = "手机直连网易云失败：${error.message ?: "未知错误"}") }
             }
         }
+    }
+
+    /** POC: QR login for NetEase; the returned session cookie is encrypted with Android Keystore. */
+    fun startNeteaseLogin() {
+        neteaseLoginJob?.cancel()
+        _uiState.update {
+            it.copy(neteaseLoginVisible = true, neteaseLoginQrUrl = null, neteaseLoginStatus = "正在生成二维码…")
+        }
+        neteaseLoginJob = viewModelScope.launch {
+            try {
+                val start = withContext(Dispatchers.IO) { NeteaseAuthClient.requestQr() }
+                _uiState.update {
+                    it.copy(neteaseLoginQrUrl = start.url, neteaseLoginStatus = "请打开网易云音乐 App，扫描二维码登录")
+                }
+                repeat(90) {
+                    delay(2000)
+                    val checked = try {
+                        withContext(Dispatchers.IO) { NeteaseAuthClient.checkQr(start.key) }
+                    } catch (_: Exception) {
+                        return@repeat
+                    }
+                    when (checked.code) {
+                        800 -> {
+                            _uiState.update { it.copy(neteaseLoginStatus = "二维码已过期，请关闭后重试") }
+                            return@launch
+                        }
+                        802 -> _uiState.update { it.copy(neteaseLoginStatus = "已扫码，请在网易云音乐中确认登录") }
+                        803 -> {
+                            val cookie = checked.cookie
+                            if (cookie.isNullOrBlank()) {
+                                _uiState.update { it.copy(neteaseLoginStatus = "登录已确认，但没有收到会话凭据，请重试") }
+                            } else {
+                                withContext(Dispatchers.IO) { NeteaseSessionStore.save(app, cookie) }
+                                _uiState.update {
+                                    it.copy(
+                                        neteaseLoggedIn = true,
+                                        neteaseLoginVisible = false,
+                                        neteaseLoginQrUrl = null,
+                                        neteaseLoginStatus = "网易云登录已保存",
+                                    )
+                                }
+                            }
+                            return@launch
+                        }
+                    }
+                }
+                _uiState.update { it.copy(neteaseLoginStatus = "登录等待超时，请关闭后重试") }
+            } catch (error: Exception) {
+                _uiState.update { it.copy(neteaseLoginStatus = "生成登录二维码失败：${error.message ?: "未知错误"}") }
+            }
+        }
+    }
+
+    fun cancelNeteaseLogin() {
+        neteaseLoginJob?.cancel()
+        neteaseLoginJob = null
+        _uiState.update { it.copy(neteaseLoginVisible = false, neteaseLoginQrUrl = null, neteaseLoginStatus = null) }
+    }
+
+    fun logoutNetease() {
+        NeteaseSessionStore.clear(app)
+        _uiState.update { it.copy(neteaseLoggedIn = false, neteaseLoginStatus = "已退出网易云绑定") }
     }
 
     private fun mediaItem(item: PlaybackItem): MediaItem =
