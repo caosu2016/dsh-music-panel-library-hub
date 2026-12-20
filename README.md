@@ -92,6 +92,15 @@ SHA-256：`4F50A580E05663E1D22B2035D546362DE1E9328E0B7F203087959C2D0FC13587`
 - 模拟器实测点击后 `dumpsys media_session` 为 `PLAYING`，位置约 5.9s → 23.9s 推进，包名仍为 `com.breezeshaw.musiclibrary`，无播放异常。截图 `D:\AndroidDev\qq-poc.png`。
 - **仍未完成**：QQ 手机扫码登录、登录后权限/会员曲、统一播放队列、大歌单、后台切歌。此构建是技术验证，不是完整可用版本，未推送更新通道。
 
+### 0.12.0-poc4：跨平台队列验证
+
+APK：[dist/shiyinku-0.12.0-poc4.apk](dist/shiyinku-0.12.0-poc4.apk)  
+SHA-256：`3E313889DFA2F1A5270806A0D8A669CB5ED72681FD390501822930BEEE9291CF`
+
+- 在线歌单页新增「跨平台队列试验：QQ → 网易云」按钮；后台预解析两款已确认可播的免费流，以 `ExoPlayer.setMediaItems` 放入同一个 Media3 队列。
+- 模拟器实测：点击后 `queue size=2, active item id=0`，播放 QQ《It’s Going Down Now》；发送系统 `KEYCODE_MEDIA_NEXT` 后 `active item id=1`，同一包继续 `PLAYING` 网易云《チームの地力》，metadata 与队列状态一致，无 ExoPlaybackException/FATAL。截图 `D:\AndroidDev\mixed-queue.png`。
+- 这只是队列底层可行性 POC：使用两首固定测试流，尚未把大歌单/全部本地曲目动态接入队列；登录后权限曲、自动尝试备用源、后台切歌仍待实现。
+
 ## 验证状态（2026-12-19）
 
 已在 Android 16 x86_64 模拟器和本机真实 DSH/Navidrome 环境验证：

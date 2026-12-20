@@ -250,6 +250,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** POC: put one verified QQ stream and one verified NetEase stream in one Media3 queue. */
+    fun playMixedQueuePoc() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(onlineError = null) }
+            try {
+                val qq = withContext(Dispatchers.IO) { QqMusicClient.resolveSong("000XFMJL3VYXrh") }
+                val netease = withContext(Dispatchers.IO) { NeteaseClient.resolveSong(app, "29812407") }
+                val items = listOf(
+                    PlaybackItem("qq:468153720", "It’s Going Down Now", "Atlus Sound Team", qq.url),
+                    PlaybackItem("netease:29812407", "チームの地力", "林ゆうき", netease.url),
+                )
+                val active = playbackController() ?: return@launch
+                active.setMediaItems(items.map(::mediaItem), 0, 0)
+                active.prepare()
+                active.play()
+                _uiState.update { it.copy(nowPlaying = items.first(), isPlaying = false, error = null) }
+            } catch (error: Exception) {
+                _uiState.update { it.copy(onlineError = "跨平台队列试验失败：${error.message ?: "未知错误"}") }
+            }
+        }
+    }
+
     /** POC: QR login for NetEase; the returned session cookie is encrypted with Android Keystore. */
     fun startNeteaseLogin() {
         neteaseLoginJob?.cancel()

@@ -71,6 +71,7 @@ internal fun OnlinePlaylistTab(
     onPlayQq: (OnlineSong) -> Unit,
     onStartNeteaseLogin: () -> Unit,
     onCancelNeteaseLogin: () -> Unit,
+    onPlayMixedQueuePoc: () -> Unit,
 ) {
     val detail = state.onlineDetail
     if (detail != null) {
@@ -104,6 +105,10 @@ internal fun OnlinePlaylistTab(
             }
         }
         NeteaseLoginPanel(state, onCancel = onCancelNeteaseLogin)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onPlayMixedQueuePoc) { Text("跨平台队列试验：QQ → 网易云") }
+            Text("（使用已确认可播的两首免费流）", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (!state.pcConfigured) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("请先到“PC 主库”页连接 PC 主库和在线助手。", color = MaterialTheme.colorScheme.onSurfaceVariant)

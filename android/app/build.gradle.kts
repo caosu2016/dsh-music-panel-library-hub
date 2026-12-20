@@ -24,8 +24,8 @@ android {
         applicationId = "com.breezeshaw.musiclibrary"
         minSdk = 29
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.12.0-poc3"
+        versionCode = 19
+        versionName = "0.12.0-poc4"
         buildConfigField("String", "DEFAULT_PC_SERVER", quotedBuildValue(privateBuildValue("shiyinku.pc.server")))
         buildConfigField("String", "DEFAULT_PC_USERNAME", quotedBuildValue(privateBuildValue("shiyinku.pc.username")))
         buildConfigField("String", "DEFAULT_PC_PASSWORD", quotedBuildValue(privateBuildValue("shiyinku.pc.password")))

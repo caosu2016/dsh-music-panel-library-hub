@@ -75,3 +75,10 @@
 - 对 127 首 QQ 缺本的匿名探测中，只有 `It’s Going Down Now`（songmid `000XFMJL3VYXrh`）返回完整 `purl`；请求其 CDN 的 Range 0-1023 返回 206、audio/mp4、1024 bytes。其余无法取得完整地址的曲目只提示失败，不把它当作成功。
 - 模拟器（versionCode 18）：从「在线歌单 → QQ 音乐 日曲 → It’s Going Down Now → 手机直连（试验）」点击后，`dumpsys media_session` 的包名为 `com.breezeshaw.musiclibrary`，状态 `PLAYING`，位置 5.908s → 23.931s 前进；logcat 无 ExoPlaybackException/FATAL。截图 `D:\AndroidDev\qq-poc.png`。
 - 未验证：QQ 扫码登录与会员曲、统一队列、大歌单、后台/锁屏切歌。
+
+### 0.12.0-poc4：QQ → 网易云同一 Media3 队列
+
+- `MainViewModel.playMixedQueuePoc` 通过 `QqMusicClient` 和 `NeteaseClient` 各解析一条已确认免费流，构造两个 `PlaybackItem`，用 `setMediaItems(items.map(::mediaItem),0,0)` 放入 ExoPlayer 的原生队列。
+- 模拟器（versionCode 19）在线歌单页点击「跨平台队列试验：QQ → 网易云」：`dumpsys media_session` 显示同一 `com.breezeshaw.musiclibrary` 会话 `queue size=2, active item id=0`，metadata 为《It’s Going Down Now / Atlus Sound Team》，状态 PLAYING。
+- 发送 `adb shell input keyevent KEYCODE_MEDIA_NEXT` 后：`active item id=1`、metadata《チームの地力 / 林ゆうき》、同一包继续 PLAYING（position 约3.0s，buffered 65KB），UI“正在播放”同步更新；logcat 无 ExoPlaybackException/FATAL。
+- 截图：`D:\AndroidDev\mixed-queue.png`。这是固定两首测试流的队列底层 POC，不是最终大歌单或完整订阅权限支持。
