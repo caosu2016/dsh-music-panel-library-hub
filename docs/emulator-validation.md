@@ -108,7 +108,7 @@
 
 - 新增 `NeteaseWebLoginActivity`（不导出）：WebView 加载 `https://music.163.com/m/login`（官方登录页）；用户可在同一台手机上走手机号/验证码登录，不再需要第二台设备扫码。
 - 模拟器（versionCode 26）从「在线歌单」点「网易云登录」，界面显示“网易云音乐官网登录”标题与取消按钮，网页显示网易云 Logo、“登录「网易云音乐」账号”、“手机号登录”以及服务条款复选框；未跳转官方 App，无崩溃。截图 `D:\AndroidDev\netease-weblogin.png`。
-- 登录成功检测：CookieManager 中 `MUSIC_U=` 出现后保存到 `NeteaseSessionStore` 并返回；真实账号登录成功路径仍需用户登录验证。原二维码方案保留为“用另一台设备扫码登录”备用。
+- 登录成功检测：CookieManager 中 `MUSIC_U=` 出现后保存到 `NeteaseSessionStore` 并返回；用户随后在真机实际登录并确认测试通过（2026-12-20）。原二维码方案保留为“用另一台设备扫码登录”备用。
 
 ### 0.12.0-poc8：Media3 播放错误自动跳过（仅构建，待验证）
 
