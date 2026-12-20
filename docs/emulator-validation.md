@@ -54,3 +54,11 @@
 - 点“重新检查/下载”后，App 通过认证 Hub 下载 39,011,973 字节，缓存文件大小正确并显示“已下载并通过校验”；点“安装更新”首次跳到系统“允许来自此来源的应用”页面。模拟器用 appops 授予 `REQUEST_INSTALL_PACKAGES` 后返回再点，系统 PackageInstaller 显示“Do you want to update this app?”；点 UPDATE 后 `dumpsys package` 确认 versionCode=15/versionName=0.11.3。
 - 更新后重新打开 App，`shared_prefs/pc_library.xml` 仍在，连接配置没有丢失，并自动同步 PC 曲库（18 首）。再次自动检查（versionCode 相同）没有更新提示。
 - 未在真实 Redmi 上验证；HYPEROS 的安装未知应用和系统更新确认样式可能不同。正常有非计费 Wi-Fi 的手机路径应是“自动检查→自动下载→用户点安装更新→系统确认”。
+
+## 0.12.0-poc 方案 A：网易云手机内置直连（2026-12-20）
+
+- 在 Android 端 `NeteaseClient.resolveSong` 直接调用网易云公开的播放地址接口，返回标准 MP3 流；`MainViewModel.playNeteaseDirect` 把流 URL 交给原有 ExoPlayer/MediaSession，不经过 PC Hub，也不存到离线目录。
+- 试验只接受完整免费流（`freeTrialInfo == null`）；匿名接口对会员曲返回仅 45 秒试听时明确拒绝并提示，不把试听当作完整播放。
+- 模拟器实测：「在线歌单 → 网易云音乐 日曲（151 首）→ チームの地力 → 手机直连（试验）」。`dumpsys media_session` 显示包 `com.breezeshaw.musiclibrary` 状态 `PLAYING`、metadata「チームの地力 / 林ゆうき」，位置 5.975s→18.550s→21.558s 持续推进；logcat 无播放异常。
+- 验证截图：`D:\AndroidDev\netease-poc.png`。
+- 未验证/未实现：手机扫码或网页登录、会员曲、QQ 音乐、统一播放队列/大歌单、后台熄屏切歌。网易云第三方接口有不稳定/失效风险。

@@ -21,7 +21,9 @@ import com.breezeshaw.musiclibrary.data.PcSyncWorker
 import com.breezeshaw.musiclibrary.data.PcTrack
 import com.breezeshaw.musiclibrary.data.OnlinePlaylistDetail
 import com.breezeshaw.musiclibrary.data.OnlinePlaylistSummary
+import com.breezeshaw.musiclibrary.data.OnlineSong
 import com.breezeshaw.musiclibrary.data.AppUpdateInfo
+import com.breezeshaw.musiclibrary.data.NeteaseClient
 import com.breezeshaw.musiclibrary.data.normalizePcServer
 import com.breezeshaw.musiclibrary.data.Track
 import kotlinx.coroutines.Dispatchers
@@ -189,6 +191,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             active.setMediaItem(mediaItem(item))
             active.prepare()
             active.play()
+        }
+    }
+
+    /** Feasibility POC: resolve a NetEase stream in the app and feed it to ExoPlayer. */
+    fun playNeteaseDirect(song: OnlineSong) {
+        if (song.provider != "netease") return
+        viewModelScope.launch {
+            _uiState.update { it.copy(onlineError = null) }
+            try {
+                val stream = withContext(Dispatchers.IO) { NeteaseClient.resolveSong(song.id) }
+                if (stream.trialOnly) {
+                    _uiState.update { it.copy(onlineError = "“${song.title}”当前只能取得试听片段；登录/VIP 权限支持尚未接入。") }
+                    return@launch
+                }
+                val item = PlaybackItem("netease:${song.id}", song.title, song.artist, stream.url)
+                _uiState.update { it.copy(nowPlaying = item, isPlaying = false, error = null) }
+                val active = playbackController() ?: return@launch
+                active.setMediaItem(mediaItem(item))
+                active.prepare()
+                active.play()
+            } catch (error: Exception) {
+                _uiState.update { it.copy(onlineError = "手机直连网易云失败：${error.message ?: "未知错误"}") }
+            }
         }
     }
 
