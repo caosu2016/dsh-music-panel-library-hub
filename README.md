@@ -121,6 +121,15 @@ SHA-256：`14059ABDAF2412401814E768832E6B5485A8ADA98DD9154274D61CC37B745BEE`
 - 模拟器实测：网易云「チームの地力」起 12 首候选中，可完整播放 5 首（本地/PC 3、手机在线 2），跳过 7 首；点击 App 内「下一首」后队列 `active item id=1`，元数据为《ROBOTICS;NOTES / 林友树(林ゆうき)》，同一播放器 PLAYING，无异常。截图 `D:\AndroidDev\unified-queue.png`。
 - 仍未整合真正的大歌单编辑器（尚未实现）或完整登录后的权限曲；手机本机 MediaStore 曲目也尚未纳入该在线歌单入口的优先匹配。
 
+### 0.12.0-poc7：手机本机曲目优先加入同一队列
+
+APK：[dist/shiyinku-0.12.0-poc7.apk](dist/shiyinku-0.12.0-poc7.apk)  
+SHA-256：`EEC1078E87068363D83ECEE9DFE88B79958C2887943E056A9DF4BC3AB2E3AEBD`
+
+- 在线歌单动态队列逐曲选择顺序更新为：**手机本机 MediaStore 命中 → PC 离/在线匹配 → 手机在线源 → 跳过**。提示会分别统计“手机本机 / PC / 手机在线”。
+- 模拟器里推入并扫描一首《ROBOTICS;NOTES》FLAC 后，手机本机曲库 3 首；从网易云《チームの地力》开始同一队列可完整播放 5 首，分布为 **手机本机 1、PC 2、手机在线 2**，跳过 7 首。截图 `D:\AndroidDev\phone-local-queue.png`。
+- 这仍是试验功能；大歌单持久化/编辑和真实登录后的权限曲未完成。
+
 ## 验证状态（2026-12-19）
 
 已在 Android 16 x86_64 模拟器和本机真实 DSH/Navidrome 环境验证：

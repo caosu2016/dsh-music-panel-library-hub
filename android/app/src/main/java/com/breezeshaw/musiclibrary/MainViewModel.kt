@@ -206,8 +206,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun matchPhoneLocal(song: OnlineSong): Track? {
+        fun key(value: String) = value.lowercase().filter { it.isLetterOrDigit() }
+        val title = key(song.title)
+        if (title.isEmpty()) return null
+        val artists = song.artist.split('/', '、', ';', '&').map(::key).filter { it.length > 1 }
+        return _uiState.value.tracks.firstOrNull { track ->
+            if (key(track.title) != title) false
+            else {
+                val localArtist = key(track.artist)
+                localArtist.isNotEmpty() && (localArtist in artists || artists.any { it.contains(localArtist, true) || localArtist.contains(it, true) })
+            }
+        }
+    }
+
     private suspend fun resolveMobileItem(song: OnlineSong): PlaybackItem? {
         return try {
+            matchPhoneLocal(song)?.let { local ->
+                return PlaybackItem("local:${local.mediaId}", local.title, local.artist, local.uri)
+            }
             // Unified-source priority for the POC: a current PC-library match
             // (preferring a downloaded file) stays inside the same queue.
             matchPcTrack(song, _uiState.value.pcTracks)?.let { localPc ->
@@ -261,8 +278,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 active.prepare()
                 active.play()
                 val first = items.first()
+                val phoneCount = items.count { it.key.startsWith("local:") }
                 val localCount = items.count { it.key.startsWith("pc:") }
-                val mobileOnlineCount = items.size - localCount
+                val mobileOnlineCount = items.size - localCount - phoneCount
                 val startNote = if (first.key == "${song.provider}:${song.id}") "从“${song.title}”开始"
                 else "“${song.title}”没有完整流已跳过，从“${first.title}”开始"
                 _uiState.update {
@@ -270,7 +288,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         nowPlaying = first,
                         isPlaying = false,
                         onlineError = null,
-                        onlineImportMessage = "手机播放队列：$startNote，向后尝试 ${candidates.size} 首，可完整播放 ${items.size} 首（本地/PC $localCount、手机在线 $mobileOnlineCount），跳过 $skipped 首。",
+                        onlineImportMessage = "手机播放队列：$startNote，向后尝试 ${candidates.size} 首，可完整播放 ${items.size} 首（手机本机 $phoneCount、PC $localCount、手机在线 $mobileOnlineCount），跳过 $skipped 首。",
                     )
                 }
             } catch (error: Exception) {

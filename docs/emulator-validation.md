@@ -96,3 +96,10 @@
 - 模拟器（versionCode 21）：网易云「チームの地力」动态解析 12 首，提示“可完整播放 5 首（本地/PC 3、手机在线 2），跳过 7 首”，同包 MediaSession `queue size=5, active item id=0, PLAYING`。
 - 点击 App 底部自己的「下一首」按钮（非 adb 媒体键，非官方 App）后：`active item id=1`，队列 size=5，metadata《ROBOTICS;NOTES / 林友树(林ゆうき)…》，同包 PLAYING，无 ExoPlaybackException/FATAL。截图 `D:\AndroidDev\unified-queue.png`。
 - 仍需：真实手机登录权限验证、大歌单完整解析与持久化、手机本机 MediaStore 曲目优先匹配、跨源失败自动回退等。
+
+### 0.12.0-poc7：手机本机曲目优先的混合队列
+
+- `matchPhoneLocal` 用规范化标题+兼容歌手匹配手机 MediaStore；命中后直接使用 `Track.uri`（本机 content URI），优先于 PC 流和 QQ/网易云手机直连。`resolveMobileItem` 提示分别统计 phone/PC/online。
+- 模拟器（versionCode 22）ADB 推入《ROBOTICS;NOTES》FLAC 到 `/sdcard/Music/ROBOTICS_NOTES_test.flac` 并触发媒体扫描、应用重新扫描后，本机曲库显示 3 首并出现该歌。
+- 从网易云日曲《チームの地力》点手机直连：12 首候选中完整队列 5 首，提示“手机本机 1、PC 2、手机在线 2，跳过 7 首”。`media_session queue size=5, active item id=0, PLAYING`，无异常。截图 `D:\AndroidDev\phone-local-queue.png`。
+- 未完成：真实账号扫码后权限曲、真正大歌单持久化、失败自动回退、队列界面可视化。
