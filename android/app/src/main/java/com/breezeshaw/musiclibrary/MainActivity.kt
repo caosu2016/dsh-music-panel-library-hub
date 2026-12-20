@@ -1,6 +1,7 @@
 package com.breezeshaw.musiclibrary
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -91,6 +92,9 @@ class MainActivity : ComponentActivity() {
                     hasPermission = granted
                     if (granted) viewModel.refresh()
                 }
+                val neteaseWebLoginLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.StartActivityForResult(),
+                ) { viewModel.refreshNeteaseLogin() }
                 LaunchedEffect(hasPermission) {
                     if (hasPermission) viewModel.refresh()
                 }
@@ -105,6 +109,7 @@ class MainActivity : ComponentActivity() {
                     onPlayQq = viewModel::playQqDirect,
                     onStartNeteaseLogin = viewModel::startNeteaseLogin,
                     onCancelNeteaseLogin = viewModel::cancelNeteaseLogin,
+                    onOpenNeteaseLogin = { neteaseWebLoginLauncher.launch(Intent(context, NeteaseWebLoginActivity::class.java)) },
                     onPlayMixedQueuePoc = viewModel::playMixedQueuePoc,
                     onConnectPc = viewModel::connectPc,
                     onSyncPc = viewModel::syncPc,
@@ -153,6 +158,7 @@ private fun LibraryScreen(
     onPlayQq: (com.breezeshaw.musiclibrary.data.OnlineSong) -> Unit,
     onStartNeteaseLogin: () -> Unit,
     onCancelNeteaseLogin: () -> Unit,
+    onOpenNeteaseLogin: () -> Unit,
     onPlayMixedQueuePoc: () -> Unit,
     onConnectPc: (String, String, String) -> Unit,
     onSyncPc: () -> Unit,
@@ -259,6 +265,7 @@ private fun LibraryScreen(
                     onPlayQq = onPlayQq,
                     onStartNeteaseLogin = onStartNeteaseLogin,
                     onCancelNeteaseLogin = onCancelNeteaseLogin,
+                    onOpenNeteaseLogin = onOpenNeteaseLogin,
                     onPlayMixedQueuePoc = onPlayMixedQueuePoc,
                 )
                 return@Column

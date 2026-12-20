@@ -104,6 +104,12 @@
 - 从网易云日曲《チームの地力》点手机直连：12 首候选中完整队列 5 首，提示“手机本机 1、PC 2、手机在线 2，跳过 7 首”。`media_session queue size=5, active item id=0, PLAYING`，无异常。截图 `D:\AndroidDev\phone-local-queue.png`。
 - 未完成：真实账号扫码后权限曲、真正大歌单持久化、失败自动回退、队列界面可视化。
 
+### 0.12.0-poc11：同屏 WebView 网易云登录
+
+- 新增 `NeteaseWebLoginActivity`（不导出）：WebView 加载 `https://music.163.com/m/login`（官方登录页）；用户可在同一台手机上走手机号/验证码登录，不再需要第二台设备扫码。
+- 模拟器（versionCode 26）从「在线歌单」点「网易云登录」，界面显示“网易云音乐官网登录”标题与取消按钮，网页显示网易云 Logo、“登录「网易云音乐」账号”、“手机号登录”以及服务条款复选框；未跳转官方 App，无崩溃。截图 `D:\AndroidDev\netease-weblogin.png`。
+- 登录成功检测：CookieManager 中 `MUSIC_U=` 出现后保存到 `NeteaseSessionStore` 并返回；真实账号登录成功路径仍需用户登录验证。原二维码方案保留为“用另一台设备扫码登录”备用。
+
 ### 0.12.0-poc8：Media3 播放错误自动跳过（仅构建，待验证）
 
 - `playOnlineQueueFrom`/`playMixedQueuePoc` 设置 `autoSkipBudget`；`Player.Listener.onPlayerError` 在还有下一项时 `seekToNextMediaItem()`，并用 `onlineImportMessage` 提示。

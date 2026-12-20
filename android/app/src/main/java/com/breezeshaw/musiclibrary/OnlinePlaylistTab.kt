@@ -71,6 +71,7 @@ internal fun OnlinePlaylistTab(
     onPlayQq: (OnlineSong) -> Unit,
     onStartNeteaseLogin: () -> Unit,
     onCancelNeteaseLogin: () -> Unit,
+    onOpenNeteaseLogin: () -> Unit,
     onPlayMixedQueuePoc: () -> Unit,
 ) {
     val detail = state.onlineDetail
@@ -90,7 +91,7 @@ internal fun OnlinePlaylistTab(
             Column(Modifier.weight(1f)) {
                 Text("在线账号歌单", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(
-                    "通过 PC 上已登录的 DSH 音乐账号读取，不把平台 Cookie 存到手机。",
+                    "歌单目录仍由 PC 的 DSH 账号读取；手机登录只把本机取流会话加密保存。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -101,10 +102,13 @@ internal fun OnlinePlaylistTab(
             if (state.neteaseLoggedIn) {
                 Text("网易云已登录", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             } else {
-                TextButton(onClick = onStartNeteaseLogin) { Text("网易云登录") }
+                TextButton(onClick = onOpenNeteaseLogin) { Text("网易云登录") }
             }
         }
         NeteaseLoginPanel(state, onCancel = onCancelNeteaseLogin)
+        if (!state.neteaseLoggedIn && state.neteaseLoginQrUrl == null) {
+            TextButton(onClick = onStartNeteaseLogin) { Text("用另一台设备扫码登录") }
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onPlayMixedQueuePoc) { Text("跨平台队列试验：QQ → 网易云") }
             Text("（使用已确认可播的两首免费流）", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

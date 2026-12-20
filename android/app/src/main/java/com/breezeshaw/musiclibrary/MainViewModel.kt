@@ -429,6 +429,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(neteaseLoggedIn = false, neteaseLoginStatus = "已退出网易云绑定") }
     }
 
+    fun refreshNeteaseLogin() {
+        if (NeteaseSessionStore.read(app) != null) {
+            neteaseLoginJob?.cancel()
+            neteaseLoginJob = null
+            _uiState.update {
+                it.copy(
+                    neteaseLoggedIn = true,
+                    neteaseLoginVisible = false,
+                    neteaseLoginQrUrl = null,
+                    neteaseLoginStatus = null,
+                    onlineError = null,
+                )
+            }
+        }
+    }
+
     private fun mediaItem(item: PlaybackItem): MediaItem =
         MediaItem.Builder()
             .setMediaId(item.key)
