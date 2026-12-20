@@ -185,6 +185,15 @@ SHA-256：`A11F9AC8627BDFB85CFDD9B88C9C17D4EBD27B13A927D2F767F9C4F6982DCA0E`
 - 手机 QQ 取流请求会在会话存在时带 Cookie、账号 `uin`、`authst`，并切换 `comm.ct=19`；若登录票据不可用则回退匿名请求，保留原有免费曲能力。
 - 模拟器实测（versionCode 27）：在线歌单页出现「QQ 音乐登录」，点击后官网登录窗口可见「账密登录」入口，无崩溃。**真实 QQ 账号登录成功、会话保存与登录后取流尚未验证。**
 
+### 0.12.0-poc13：QQ 官网登录窗自动重试与账密表单验证
+
+APK：[dist/shiyinku-0.12.0-poc13.apk](dist/shiyinku-0.12.0-poc13.apk)  
+SHA-256：`16E2D20CB4719A71CA6EBABCE3D2A5F548C73356E7E1473BC001FD38AC8F2EE5`
+
+- 修复 `QqWebLoginActivity` 加载页完成后的一次性 1.5 秒延时点击偶尔不命中：现在改为每 750ms 检查，直到 QQ 官方登录窗口的 iframe 出现或 30 秒后停止，避免因加载慢看不到官方登录窗。
+- 模拟器（versionCode 28）实测：从在线歌单点「QQ 音乐登录」后自动打开登录窗，点击其中的「账密登录」后，官方页面显示“请输入QQ号”“请输入密码”“找回密码”、协议勾选框与登录按钮。截图 `D:\AndroidDev\qq-password-form.png`。
+- 真实 QQ 账号提交、Cookie 捕获和登录态取流仍未验证。
+
 ## 验证状态（2026-12-19）
 
 已在 Android 16 x86_64 模拟器和本机真实 DSH/Navidrome 环境验证：

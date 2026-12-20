@@ -117,6 +117,12 @@
 - Cookie 检测：`CookieManager.getCookie("https://y.qq.com")` 同时含 `qqmusic_key`/`qm_keyst` 和 `uin`/`qqmusic_uin` 时保存 `QqSessionStore` 并返回；`QqMusicClient` 登录态请求带 Cookie、uin、authst 与 `comm.ct=19`，失败回退匿名。
 - **未验证**：真实 QQ 账号的账密登录成功、Cookie 捕获与登录后 `purl` 权限变化。QQ 网页没有短信验证码登录，只能官方账密或另一台设备扫码。
 
+### 0.12.0-poc13：QQ 官网登录窗自动打开修正与账密表单
+
+- 修复 QQ 登录页 auto-click 的时序：`onPageFinished` 后每 750ms 查找登录 iframe，未出现时反复触发官网 `.top_login__link` 点击，最多 30 秒；出现 iframe 即停止。避免 1.5 秒一次性 click 在页面慢加载时不生效。
+- 模拟器（versionCode 28）在已准备好的页面点击进入官方登录窗，再点「账密登录」，页面出现“请输入QQ号”“请输入密码”“找回密码”“已阅读并同意 服务协议 和 隐私政策”及登录按钮。截图 `D:\AndroidDev\qq-password-form.png`；无崩溃，未跳官方 APP。
+- 仍未用真实 QQ 账号提交登录，Cookie 捕获、保存后取流授权（`uin`/`authst`、`comm.ct=19`）待验证。
+
 ### 0.12.0-poc8：Media3 播放错误自动跳过（仅构建，待验证）
 
 - `playOnlineQueueFrom`/`playMixedQueuePoc` 设置 `autoSkipBudget`；`Player.Listener.onPlayerError` 在还有下一项时 `seekToNextMediaItem()`，并用 `onlineImportMessage` 提示。

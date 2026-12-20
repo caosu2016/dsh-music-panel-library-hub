@@ -109,7 +109,15 @@ class QqWebLoginActivity : ComponentActivity() {
                         view?.postDelayed({
                             if (!isFinishing) {
                                 view.evaluateJavascript(
-                                    "(function(){var e=document.querySelector('.top_login__link');if(e)e.click();})()",
+                                    """(function(){
+                                      var tries=0;
+                                      var timer=setInterval(function(){
+                                        if(document.querySelector('iframe[src*="graph.qq.com"],iframe[src*="open.weixin.qq.com"]')){clearInterval(timer);return;}
+                                        var e=document.querySelector('.top_login__link');
+                                        if(e)e.click();
+                                        if(++tries>=40)clearInterval(timer);
+                                      },750);
+                                    })()""",
                                     null,
                                 )
                             }
