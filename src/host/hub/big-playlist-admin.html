@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>独乐库 · 大歌单管理</title>
+<style>
+  body{margin:0;background:#f6f7fb;color:#1d2433;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+  main{max-width:1000px;margin:0 auto;padding:28px 18px 60px}
+  h1{margin:0 0 4px;font-size:26px}h2{margin:24px 0 10px;font-size:19px}
+  .muted{color:#687086}.card{background:#fff;border-radius:14px;padding:16px 18px;margin:12px 0;box-shadow:0 1px 4px #001a3a12}
+  button{border:0;border-radius:9px;padding:8px 14px;background:#2d6cdf;color:#fff;cursor:pointer;font-size:14px}
+  button:disabled{opacity:.45;cursor:default}button.light{background:#e9eefb;color:#2458b4}button.red{background:#fae5e5;color:#a72525}
+  input[type=text]{border:1px solid #cbd2df;border-radius:9px;padding:8px 10px;min-width:240px;font-size:14px}
+  select{border:1px solid #cbd2df;border-radius:9px;padding:8px 10px;font-size:14px}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .sources{display:grid;grid-template-columns:repeat(auto-fill,minmax(285px,1fr));gap:8px;margin-top:8px}
+  .source{border:1px solid #dde3ef;border-radius:9px;padding:6px 9px;background:#fbfcff}
+  .songs{max-height:540px;overflow:auto;margin-top:10px}
+  .song{display:flex;gap:10px;align-items:center;border-bottom:1px solid #edf0f7;padding:7px 2px}
+  .song .name{flex:1;min-width:0}.song small{color:#687086}
+  #log{white-space:pre-wrap;color:#37415a}.ok{color:#197247}.bad{color:#ae2727}
+  code{background:#edf0f7;border-radius:5px;padding:1px 5px}
+</style>
+<main>
+  <h1>独乐库 · 大歌单管理</h1>
+  <p class="muted">仅在 PC 端做新建、跨平台合并和整理；保存后回到手机「大歌单」刷新。手机 App 只负责查看、添加、删除歌曲和播放。</p>
+  <div class="card row"><span id="tokenState" class="muted">正在读取连接令牌…</span></div>
+  <div class="card">
+    <h2>新建大歌单</h2>
+    <div class="row"><input id="newName" type="text" maxlength="80" placeholder="例如：我的日常大歌单">
+      <button id="createEmpty" onclick="createBig(false)">新建空歌单</button>
+      <button id="createMerge" onclick="createBig(true)">新建并导入勾选的来源</button></div>
+    <div id="sources" class="sources"><span class="muted">正在读取 QQ / 网易云歌单…</span></div>
+  </div>
+  <div class="card">
+    <h2>在已有大歌单中合并来源</h2>
+    <div class="row"><select id="target"></select><button onclick="mergeInto()">把勾选来源合并进去</button></div>
+    <p class="muted">按 QQ/网易云歌曲身份去重；已经在大歌单里的歌曲保持原位置。合并会完整读取来源歌单，歌单很长时请稍等。</p>
+  </div>
+  <div class="card">
+    <h2>管理已有大歌单</h2>
+    <div id="playlists" class="muted">正在读取…</div>
+    <div id="detail"></div>
+  </div>
+  <div class="card"><h2>操作结果</h2><div id="log" class="muted">尚未操作</div></div>
+  <p class="muted">如果不小心关闭本页，请重新双击 PC 项目里的 <code>open-big-playlist-admin.cmd</code>。</p>
+</main>
+<script>
+const query = new URLSearchParams(location.search)
+let token = query.get('token') || ''
+let sourcesLoaded = false
+let allSources = []
+let selectedPlaylist = null
+function log(text, bad=false){ const el=document.getElementById('log'); el.textContent=text; el.className=bad?'bad':'ok' }
+async function api(path, method='GET', body){
+  const r = await fetch(path, {method, headers:{'x-breeze-upload':token,'content-type':'application/json'}, body:body===undefined?undefined:JSON.stringify(body)})
+  const t = await r.text(); let j
+  try{j=JSON.parse(t)}catch{throw new Error('服务器返回不是 JSON：'+t.slice(0,200))}
+  if(!r.ok || !j.ok) throw new Error(j.error||('HTTP '+r.status))
+  return j
+}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function selectedSources(){
+  return [...document.querySelectorAll('.source input:checked')].map(e=>({provider:e.dataset.provider,id:e.dataset.id}))
+}
+async function loadAll(){
+  document.getElementById('tokenState').textContent = token ? '连接令牌已从本机快捷入口带入；不会显示在这里。' : '没有连接令牌，请通过 open-big-playlist-admin.cmd 打开本页。'
+  if(!token)return
+  try{
+    await Promise.all([loadSources(), loadPlaylists()])
+  }catch(e){log('读取失败：'+e.message,true)}
+}
+async function loadSources(){
+  if(sourcesLoaded)return
+  const box=document.getElementById('sources'); box.textContent='正在读取 QQ / 网易云歌单…'
+  const lists=[]
+  const errors=[]
+  for(const provider of ['qq','netease']){
+    try{ lists.push(...(await api('/online/playlists?provider='+provider)).playlists.map(p=>({...p,provider}))) }
+    catch(e){ errors.push((provider==='qq'?'QQ 音乐':'网易云音乐')+'：'+e.message) }
+  }
+  allSources=lists
+  const warning = errors.length ? `<div class="bad" style="grid-column:1/-1">读取在线歌单失败：${errors.map(esc).join('；')}</div>` : ''
+  box.innerHTML = warning + (lists.length ? lists.map(p=>`<label class="source"><input type="checkbox" data-provider="${esc(p.provider)}" data-id="${esc(p.id)}"> ${esc(p.provider==='qq'?'QQ 音乐':'网易云音乐')} · ${esc(p.name)} <span class="muted">(${p.trackCount} 首)</span></label>`).join('') : (errors.length ? '' : '<span class="muted">两个平台暂时都没有歌单。</span>'))
+  sourcesLoaded=lists.length>0
+}
+async function loadPlaylists(){
+  const box=document.getElementById('playlists')
+  const j=await api('/big-playlists')
+  const target=document.getElementById('target')
+  target.innerHTML = j.playlists.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}（${p.songCount} 首）</option>`).join('')
+  if(!j.playlists.length){ box.textContent='PC 端还没有大歌单，请先创建一个。'; return }
+  box.innerHTML = j.playlists.map(p=>`<div class="row" style="padding:7px 0;border-bottom:1px solid #edf0f7">
+    <b style="flex:1">${esc(p.name)}</b><span class="muted">${p.songCount} 首</span>
+    <button class="light" onclick="openBig('${esc(p.id)}')">查看歌曲</button>
+    <button class="light" onclick="renameBig('${esc(p.id)}')">重命名</button>
+    <button class="red" onclick="deleteBig('${esc(p.id)}')">删除</button></div>`).join('')
+}
+async function openBig(id){
+  try{
+    const j=await api('/big-playlist?id='+encodeURIComponent(id)); selectedPlaylist=j.playlist
+    const d=document.getElementById('detail')
+    const songs=j.playlist.songs
+    d.innerHTML=`<h3>${esc(j.playlist.name)} · ${songs.length} 首</h3>` + (songs.length ? `<div class="songs">${songs.map((s,i)=>`<div class="song"><span class="name">${i+1}. ${esc(s.title)} <small>${esc(s.artist)} · ${s.provider==='qq'?'QQ 音乐':'网易云音乐'}</small></span><button class="red" onclick="removeSong('${esc(s.key)}')">移除</button></div>`).join('')}</div>` : '<p class="muted">大歌单还是空的。</p>')
+  }catch(e){log('打开大歌单失败：'+e.message,true)}
+}
+async function removeSong(key){
+  if(!selectedPlaylist)return
+  try{const j=await api('/big-playlist/songs/remove','POST',{id:selectedPlaylist.id,keys:[key]});log('已移除 1 首');await loadPlaylists();await loadSources();if(j.playlist.songs.length)await openBig(selectedPlaylist.id);else document.getElementById('detail').innerHTML='<p class="muted">大歌单已经空了。</p>'}
+  catch(e){log('移除失败：'+e.message,true)}
+}
+async function createBig(withSources){
+  const name=document.getElementById('newName').value.trim(); if(!name){log('请填写大歌单名称',true);return}
+  const sources=withSources?selectedSources():[]; if(withSources&&!sources.length){log('请勾选至少一个来源歌单',true);return}
+  try{log('正在创建，可能正在读取整张歌单…'); const j=await api('/big-playlists','POST',{name,sources}); log(`已创建“${j.playlist.name}”：${j.playlist.songs.length} 首，新增 ${j.added}，重复 ${j.duplicates}`); await loadPlaylists(); await openBig(j.playlist.id)}
+  catch(e){log('创建失败：'+e.message,true)}
+}
+async function mergeInto(){
+  const id=document.getElementById('target').value; const sources=selectedSources()
+  if(!id){log('先选择大歌单',true);return} if(!sources.length){log('请勾选至少一个来源歌单',true);return}
+  try{log('正在合并，可能正在读取整张歌单…'); const j=await api('/big-playlist/merge','POST',{id,sources}); log(`合并完成：新增 ${j.added} 首，重复 ${j.duplicates} 首`); await loadPlaylists(); await openBig(id)}
+  catch(e){log('合并失败：'+e.message,true)}
+}
+async function renameBig(id){
+  const name=prompt('新的大歌单名称'); if(name===null)return
+  try{await api('/big-playlist','PATCH',{id,name});log('已重命名');await loadPlaylists();if(selectedPlaylist&&selectedPlaylist.id===id)await openBig(id)}catch(e){log('重命名失败：'+e.message,true)}
+}
+async function deleteBig(id){
+  if(!confirm('确定删除这个大歌单？不会删除音乐文件或原始在线歌单。'))return
+  try{await api('/big-playlist?id='+encodeURIComponent(id),'DELETE');log('已删除大歌单');if(selectedPlaylist&&selectedPlaylist.id===id){selectedPlaylist=null;document.getElementById('detail').innerHTML=''};await loadPlaylists()}catch(e){log('删除失败：'+e.message,true)}
+}
+loadAll()
+</script>
+</html>

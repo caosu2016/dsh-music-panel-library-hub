@@ -21,6 +21,7 @@ import path from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { requestJson } from '../providers/navidrome/auth.js'
+import { createBigPlaylists } from './big-playlists.js'
 
 export const HUB_CONFIG_FILE = 'library-hub.json'
 const TOKEN_SUFFIX = 'breeze-upload-v1'
@@ -62,6 +63,46 @@ function withTimeout(promise, label, timeoutMs = 20_000) {
     timer = setTimeout(() => reject(new Error(`等待${label}响应超时；如登录状态过期，请在 DSH 音乐面板的在线设置中重新登录`)), timeoutMs)
   })
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
+}
+
+async function readHubJson(request, limit = 1024 * 1024) {
+  const chunks = []
+  let total = 0
+  for await (const chunk of request) {
+    total += chunk.length
+    if (total > limit) {
+      const error = new Error('请求体过大')
+      error.statusCode = 413
+      throw error
+    }
+    chunks.push(chunk)
+  }
+  if (total === 0) return {}
+  try {
+    const value = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error('not object')
+    return value
+  } catch {
+    const error = new Error('请求体不是合法 JSON')
+    error.statusCode = 400
+    throw error
+  }
+}
+
+function sourceList(value) {
+  if (!Array.isArray(value)) return []
+  const seen = new Set()
+  const out = []
+  for (const raw of value.slice(0, 30)) {
+    const provider = String(raw?.provider || '').toLowerCase()
+    const id = cleanText(raw?.id, 200)
+    if (!PROVIDERS.has(provider) || !id) continue
+    const key = provider + ':' + id
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({ provider, id })
+  }
+  return out
 }
 
 /**
@@ -216,6 +257,7 @@ export function createLibraryHub(options) {
   let config = normalizeHubConfig(options.config || {})
   let server = null
   let closed = false
+  const bigPlaylists = createBigPlaylists({ dir })
 
   function getNavidromeSession() {
     return providerStore.session('navidrome')
@@ -347,6 +389,31 @@ export function createLibraryHub(options) {
     }
   }
 
+  async function mergeBigPlaylist(id, rawSources) {
+    const existing = await bigPlaylists.get(id)
+    if (!existing) {
+      const error = new Error('没有这个大歌单')
+      error.statusCode = 404
+      throw error
+    }
+    const sources = sourceList(rawSources)
+    const collected = []
+    const sourceStats = []
+    for (const source of sources) {
+      const detail = await onlinePlaylist(source.provider, source.id)
+      collected.push(...detail.songs)
+      sourceStats.push({
+        provider: source.provider,
+        id: source.id,
+        name: detail.name,
+        total: detail.songs.length,
+        truncated: detail.truncated,
+      })
+    }
+    const result = await bigPlaylists.addSongs(id, collected)
+    return { ...result, sources: sourceStats }
+  }
+
   async function triggerScanAndWait(navidrome) {
     await requestJson(navidrome, 'startScan.view', {})
     for (let attempt = 0; attempt < 60; attempt += 1) {
@@ -427,6 +494,16 @@ export function createLibraryHub(options) {
       if (request.method === 'GET' && url.pathname === '/health') {
         return sendJson(response, 200, { ok: true, service: 'dsh-music-panel-library-hub' })
       }
+      if (request.method === 'GET' && url.pathname === '/big-playlists/manage') {
+        const page = await fsp.readFile(new URL('./big-playlist-admin.html', import.meta.url))
+        response.writeHead(200, {
+          'content-type': 'text/html; charset=utf-8',
+          'content-length': page.length,
+          'cache-control': 'no-store',
+        })
+        response.end(page)
+        return
+      }
       if (!(await authorized(request))) return sendJson(response, 401, { ok: false, error: 'Unauthorized' })
       if (request.method === 'GET' && url.pathname === '/online/playlists') {
         const provider = String(url.searchParams.get('provider') || '').toLowerCase()
@@ -435,6 +512,63 @@ export function createLibraryHub(options) {
       if (request.method === 'GET' && url.pathname === '/online/playlist') {
         const provider = String(url.searchParams.get('provider') || '').toLowerCase()
         return sendJson(response, 200, { ok: true, playlist: await onlinePlaylist(provider, String(url.searchParams.get('id') || '')) })
+      }
+      if (request.method === 'GET' && url.pathname === '/big-playlists') {
+        return sendJson(response, 200, { ok: true, playlists: await bigPlaylists.list() })
+      }
+      if (request.method === 'GET' && url.pathname === '/big-playlist') {
+        const playlist = await bigPlaylists.get(String(url.searchParams.get('id') || ''))
+        if (!playlist) return sendJson(response, 404, { ok: false, error: '没有这个大歌单' })
+        return sendJson(response, 200, { ok: true, playlist })
+      }
+      if (request.method === 'POST' && url.pathname === '/big-playlists') {
+        const body = await readHubJson(request)
+        const create = body.create !== false && !body.id
+        let created
+        if (create) {
+          created = await bigPlaylists.create(body.name)
+        } else {
+          created = await bigPlaylists.get(String(body.id || ''))
+          if (!created) return sendJson(response, 404, { ok: false, error: '没有这个大歌单' })
+        }
+        if (Array.isArray(body.sources) && body.sources.length > 0) {
+          try {
+            const result = await mergeBigPlaylist(created.id, body.sources)
+            return sendJson(response, 200, { ok: true, ...result })
+          } catch (error) {
+            if (create) await bigPlaylists.remove(created.id).catch(() => {})
+            throw error
+          }
+        }
+        return sendJson(response, 200, { ok: true, playlist: created, added: 0, duplicates: 0, truncated: 0, sources: [] })
+      }
+      if (request.method === 'POST' && url.pathname === '/big-playlist/merge') {
+        const body = await readHubJson(request)
+        const result = await mergeBigPlaylist(String(body.id || ''), body.sources)
+        return sendJson(response, 200, { ok: true, ...result })
+      }
+      if (request.method === 'POST' && url.pathname === '/big-playlist/songs/add') {
+        const body = await readHubJson(request)
+        const result = await bigPlaylists.addSongs(String(body.id || ''), body.songs)
+        if (!result) return sendJson(response, 404, { ok: false, error: '没有这个大歌单' })
+        return sendJson(response, 200, { ok: true, ...result })
+      }
+      if (request.method === 'POST' && url.pathname === '/big-playlist/songs/remove') {
+        const body = await readHubJson(request)
+        const result = await bigPlaylists.removeSongs(String(body.id || ''), body.keys)
+        if (!result) return sendJson(response, 404, { ok: false, error: '没有这个大歌单' })
+        return sendJson(response, 200, { ok: true, ...result })
+      }
+      if (request.method === 'PATCH' && url.pathname === '/big-playlist') {
+        const body = await readHubJson(request)
+        const playlist = await bigPlaylists.rename(String(body.id || ''), body.name)
+        if (!playlist) return sendJson(response, 404, { ok: false, error: '没有这个大歌单' })
+        return sendJson(response, 200, { ok: true, playlist })
+      }
+      if (request.method === 'DELETE' && url.pathname === '/big-playlist') {
+        const removed = await bigPlaylists.remove(String(url.searchParams.get('id') || ''))
+        if (!removed) return sendJson(response, 404, { ok: false, error: '没有这个大歌单' })
+        return sendJson(response, 200, { ok: true })
       }
       if (request.method === 'GET' && url.pathname === '/app/latest.json') {
         const update = await readUpdateManifest()
@@ -465,7 +599,7 @@ export function createLibraryHub(options) {
       return sendJson(response, 404, { ok: false, error: 'Not found' })
     } catch (error) {
       log?.warn?.('Hub 请求失败', { error: String(error?.message || error), path: request.url?.split('?')[0] || '' })
-      return sendJson(response, 502, { ok: false, error: safeError(error?.message) })
+      return sendJson(response, Number(error?.statusCode) || 502, { ok: false, error: safeError(error?.message) })
     }
   }
 
@@ -515,6 +649,7 @@ export function createLibraryHub(options) {
     onlinePlaylists,
     onlinePlaylist,
     importOnlinePlaylist,
+    mergeBigPlaylist,
     getConfig: () => ({ ...config }),
     getPort: () => server?.address() && typeof server.address() === 'object' ? server.address().port : null,
   }
