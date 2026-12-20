@@ -28,6 +28,14 @@
 - 「在线歌单」详情里每首歌的「加入大歌单」：选择目标大歌单，把这一首添加进去。
 - 大歌单不会因为原在线歌单改动而自动更新；需要再合并一次或手动增删。
 
+### 在线备份与换电脑恢复
+
+- 每次修改大歌单后，PC Hub 会把 `big-playlists.json` 自动写入本机已登录的 OneDrive 私有目录 `<OneDrive>\独乐库备份`；本机 OneDrive 客户端负责上传。
+- PC 管理页的「在线备份与恢复」显示上次备份时间，可点「立即在线备份」或「从云端恢复」。
+- 恢复前会先写一份 `big-playlists.before-cloud-restore-*.json` 本地安全副本。
+- 新电脑登录同一个 OneDrive 后，从管理页点「从云端恢复」即可；无需依赖公开 GitHub 仓库。
+- 只备份大歌单，不含 Cookie、登录凭据、音频文件或 Navidrome 原始曲库。完整迁移说明见 [migration.md](migration.md)。
+
 ## 数据和规则
 
 - 数据文件：`C:\Users\BreezeShaw\.dsh\music\big-playlists.json`（由 Hub 以原子写保存）。

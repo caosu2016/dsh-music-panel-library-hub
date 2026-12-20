@@ -228,6 +228,14 @@ SHA-256：`649F6ECB6A5B7D96AE8325AD71783ECD2CE1560A916B2D303E3BE96E577BDED1`
 - 模拟器验证：使用“失效 QQ 主源 + 可播网易云备用源”的《チームの地力》测试，队列 1 首、`PLAYING`，媒体信息显示备用源的「林ゆうき」，确认主源失败后用备用源播放。临时测试歌单已删除。
 - 安全边界：只做保守的元数据判断，不保证所有重复都能合并；保留了 9 组同名但时长/歌手/专辑不符或信息不足的记录，避免把现场版、翻唱或同名不同歌误并。
 
+### 大歌单在线备份（PC 端）
+
+- 大歌单每次修改后，PC Hub 自动把 `big-playlists.json` 备份到本机 OneDrive 登录的 `<OneDrive>\独乐库备份`；OneDrive 客户端负责上传。
+- PC 管理页「在线备份与恢复」可立即备份、查看最近备份、从云端恢复（恢复前留本地安全副本）。
+- 已实测：真实 OneDrive 目录写入 279 首快照、恢复后 1 个大歌单 279 首；新增/删除测试歌单约 1.5 秒后自动更新云端快照，测试数据随后删除。
+- 代码已推送：插件 `main`、Android `android-main` 均在 `caosu2016/dsh-music-panel-library-hub`。换电脑说明见 [docs/migration.md](docs/migration.md)。
+- 唯一不在在线备份里的必要本地材料是 Android 签名密钥 `C:\Users\BreezeShaw\.android\debug.keystore`，需要安全迁移；登录态可重新登录，音频可重新下载。
+
 ## 验证状态（2026-12-19）
 
 已在 Android 16 x86_64 模拟器和本机真实 DSH/Navidrome 环境验证：
@@ -260,3 +268,4 @@ SHA-256：`649F6ECB6A5B7D96AE8325AD71783ECD2CE1560A916B2D303E3BE96E577BDED1`
 - [双端同步语义](docs/sync-model.md)
 - [换手机恢复操作](docs/phone-recovery.md)
 - [Android 16 模拟器验证记录](docs/emulator-validation.md)
+- [换电脑迁移（Git、OneDrive 备份、签名密钥）](docs/migration.md)
