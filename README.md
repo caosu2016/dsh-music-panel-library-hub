@@ -234,7 +234,7 @@ SHA-256：`649F6ECB6A5B7D96AE8325AD71783ECD2CE1560A916B2D303E3BE96E577BDED1`
 - PC 管理页「在线备份与恢复」可立即备份、查看最近备份、从云端恢复（恢复前留本地安全副本）。
 - 已实测：真实 OneDrive 目录写入 279 首快照、恢复后 1 个大歌单 279 首；新增/删除测试歌单约 1.5 秒后自动更新云端快照，测试数据随后删除。
 - 代码已推送：插件 `main`、Android `android-main` 均在 `caosu2016/dsh-music-panel-library-hub`。换电脑说明见 [docs/migration.md](docs/migration.md)。
-- 唯一不在在线备份里的必要本地材料是 Android 签名密钥 `C:\Users\BreezeShaw\.android\debug.keystore`，需要安全迁移；登录态可重新登录，音频可重新下载。
+- Android 签名密钥也已复制到 `<OneDrive>\独乐库备份\迁移材料\debug.keystore`；新电脑取回后放到用户目录 `.android\debug.keystore`。登录态可重新登录，音频可重新下载。
 
 ## 验证状态（2026-12-19）
 

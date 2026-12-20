@@ -39,7 +39,7 @@ Android 的更新必须用同一个签名。以下文件不在 Git，也不会�
 
 `C:\Users\BreezeShaw\.android\debug.keystore`
 
-请用 U 盘/加密介质复制到新电脑同一相对位置（或配置到 `android/local.properties`）。否则新电脑生成的新 APK 签名不同，无法覆盖安装旧 App，只能卸载重装。
+当前这份也复制到了 `OneDrive\独乐库备份\迁移材料\debug.keystore`。新电脑登录同一 OneDrive 后，把它复制到新电脑用户目录的 `.android\debug.keystore`（或配置到 `android/local.properties`）。否则新电脑生成的新 APK 签名不同，无法覆盖安装旧 App，只能卸载重装。
 
 `android\local.properties` 同样不在 Git，包含本机默认 PC 地址/账号；新电脑按实际环境重建或安全迁移。
 
