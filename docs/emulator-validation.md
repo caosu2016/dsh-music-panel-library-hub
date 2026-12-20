@@ -89,3 +89,10 @@
 - 模拟器（versionCode 20）：网易云「日曲」从「チームの地力」点击实验结果提示“从‘チームの地力’开始，向后尝试 12 首，可完整播放 5 首，跳过 7 首”，`dumpsys media_session` 同包 `queue size=5, active item id=0`、PLAYING、metadata チームの地力。
 - 发送系统下一首后 `active item id=1`，metadata 变为《ROBOTICS;NOTES / 林ゆうき》，queue size=5，PLAYING，position 重新开始，无 ExoPlaybackException/FATAL。截图 `D:\AndroidDev\dynamic-queue.png`。
 - 未验证：实际账号登录后的 VIP/会员曲、超过 12 首或整个大歌单的完整解析、备用平台自动切换、离线/在线队列持久化。
+
+### 0.12.0-poc6：本地/PC优先的混合队列 + App 内切歌
+
+- `resolveMobileItem` 对当前在线歌单每首先调用 `matchPcTrack`：有下载文件用 `Uri.fromFile`，否则用 `PcSync.streamUrl` 的 Navidrome 流；两者均不可用才回退 `NeteaseClient`/`QqMusicClient`。构建的同一个 `setMediaItems` 队列中可同时含 PC 流和手机在线流。
+- 模拟器（versionCode 21）：网易云「チームの地力」动态解析 12 首，提示“可完整播放 5 首（本地/PC 3、手机在线 2），跳过 7 首”，同包 MediaSession `queue size=5, active item id=0, PLAYING`。
+- 点击 App 底部自己的「下一首」按钮（非 adb 媒体键，非官方 App）后：`active item id=1`，队列 size=5，metadata《ROBOTICS;NOTES / 林友树(林ゆうき)…》，同包 PLAYING，无 ExoPlaybackException/FATAL。截图 `D:\AndroidDev\unified-queue.png`。
+- 仍需：真实手机登录权限验证、大歌单完整解析与持久化、手机本机 MediaStore 曲目优先匹配、跨源失败自动回退等。

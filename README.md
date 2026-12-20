@@ -111,6 +111,16 @@ SHA-256：`C4B41D2142D2DE68BC22949D14B2CF03E78F630F42A89F2525C4B6673EFA9DBB`
 - 按系统下一首后 `active item id=1`，正确跳过不可播项，开始播放《ROBOTICS;NOTES / 林ゆうき》；播放器始终是 `com.breezeshaw.musiclibrary`，无异常。截图 `D:\AndroidDev\dynamic-queue.png`。
 - 仍然是匿名免费流 POC：未验证手机登录成功后的权限曲；最多向后探测 12 首；尚未与真正的大歌单/本地曲和PC主库来源合并为统一队列。
 
+### 0.12.0-poc6：本地/PC优先的混合队列与 App 内切歌按钮
+
+APK：[dist/shiyinku-0.12.0-poc6.apk](dist/shiyinku-0.12.0-poc6.apk)  
+SHA-256：`14059ABDAF2412401814E768832E6B5485A8ADA98DD9154274D61CC37B745BEE`
+
+- 在线歌单内的动态手机队列现在逐曲优先取 PC 主库匹配曲：已有离线文件用本地路径，否则用 Navidrome 流；没有再回退手机端 QQ/网易云解析。解析结果提示本地/PC 与手机在线数量。
+- 底部正在播放栏新增「上一首」「下一首」，直接控制拾音库自己的 ExoPlayer 队列，不需要切换官方 App。
+- 模拟器实测：网易云「チームの地力」起 12 首候选中，可完整播放 5 首（本地/PC 3、手机在线 2），跳过 7 首；点击 App 内「下一首」后队列 `active item id=1`，元数据为《ROBOTICS;NOTES / 林友树(林ゆうき)》，同一播放器 PLAYING，无异常。截图 `D:\AndroidDev\unified-queue.png`。
+- 仍未整合真正的大歌单编辑器（尚未实现）或完整登录后的权限曲；手机本机 MediaStore 曲目也尚未纳入该在线歌单入口的优先匹配。
+
 ## 验证状态（2026-12-19）
 
 已在 Android 16 x86_64 模拟器和本机真实 DSH/Navidrome 环境验证：

@@ -132,6 +132,8 @@ class MainActivity : ComponentActivity() {
                     },
                     onDismissUpdate = viewModel::dismissUpdateStatus,
                     onTogglePlayback = viewModel::togglePlayback,
+                    onPrevious = viewModel::skipPrevious,
+                    onNext = viewModel::skipNext,
                 )
             }
         }
@@ -172,6 +174,8 @@ private fun LibraryScreen(
     onInstallUpdate: () -> Unit,
     onDismissUpdate: () -> Unit,
     onTogglePlayback: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
 ) {
     val stats = remember(state.tracks) { state.tracks.stats() }
     var query by rememberSaveable { mutableStateOf("") }
@@ -216,7 +220,13 @@ private fun LibraryScreen(
         },
         bottomBar = {
             state.nowPlaying?.let { track ->
-                NowPlayingBar(track = track, isPlaying = state.isPlaying, onToggle = onTogglePlayback)
+                NowPlayingBar(
+                    track = track,
+                    isPlaying = state.isPlaying,
+                    onToggle = onTogglePlayback,
+                    onPrevious = onPrevious,
+                    onNext = onNext,
+                )
             }
         },
     ) { innerPadding ->
@@ -437,7 +447,13 @@ private fun TrackRow(
 }
 
 @Composable
-private fun NowPlayingBar(track: PlaybackItem, isPlaying: Boolean, onToggle: () -> Unit) {
+private fun NowPlayingBar(
+    track: PlaybackItem,
+    isPlaying: Boolean,
+    onToggle: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         tonalElevation = 6.dp,
@@ -456,6 +472,8 @@ private fun NowPlayingBar(track: PlaybackItem, isPlaying: Boolean, onToggle: () 
                 Text(track.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(12.dp))
+            TextButton(onClick = onPrevious) { Text("上一首") }
+            TextButton(onClick = onNext) { Text("下一首") }
             FilledTonalButton(onClick = onToggle) { Text(if (isPlaying) "暂停" else "播放") }
         }
     }

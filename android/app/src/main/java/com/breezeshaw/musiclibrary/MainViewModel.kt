@@ -208,6 +208,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun resolveMobileItem(song: OnlineSong): PlaybackItem? {
         return try {
+            // Unified-source priority for the POC: a current PC-library match
+            // (preferring a downloaded file) stays inside the same queue.
+            matchPcTrack(song, _uiState.value.pcTracks)?.let { localPc ->
+                val offline = localPc.offlinePath?.takeIf { File(it).exists() }
+                val url = offline?.let { Uri.fromFile(File(it)).toString() } ?: PcSync.streamUrl(app, localPc.id)
+                if (!url.isNullOrBlank()) {
+                    return PlaybackItem("pc:${localPc.id}", localPc.title, localPc.artist, url)
+                }
+            }
             when (song.provider) {
                 "netease" -> {
                     val stream = NeteaseClient.resolveSong(app, song.id)
@@ -252,6 +261,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 active.prepare()
                 active.play()
                 val first = items.first()
+                val localCount = items.count { it.key.startsWith("pc:") }
+                val mobileOnlineCount = items.size - localCount
                 val startNote = if (first.key == "${song.provider}:${song.id}") "从“${song.title}”开始"
                 else "“${song.title}”没有完整流已跳过，从“${first.title}”开始"
                 _uiState.update {
@@ -259,7 +270,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         nowPlaying = first,
                         isPlaying = false,
                         onlineError = null,
-                        onlineImportMessage = "手机播放队列：$startNote，向后尝试 ${candidates.size} 首，可完整播放 ${items.size} 首，跳过 $skipped 首。",
+                        onlineImportMessage = "手机播放队列：$startNote，向后尝试 ${candidates.size} 首，可完整播放 ${items.size} 首（本地/PC $localCount、手机在线 $mobileOnlineCount），跳过 $skipped 首。",
                     )
                 }
             } catch (error: Exception) {
@@ -863,6 +874,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 active.play()
             }
         }
+    }
+
+    fun skipNext() {
+        viewModelScope.launch { playbackController()?.seekToNextMediaItem() }
+    }
+
+    fun skipPrevious() {
+        viewModelScope.launch { playbackController()?.seekToPreviousMediaItem() }
     }
 
     override fun onCleared() {
