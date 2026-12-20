@@ -31,12 +31,12 @@ Android「拾音库」0.11.3：本机库、PC 库、离线下载、上传、歌�
 - Hub 配置：`C:\Users\BreezeShaw\.dsh\music\library-hub.json`（`enabled`、`host`、`port`、`inbox`、`maxBytes`；不含平台 Cookie 和管理员密码）
 - 本地 git 快照从已安装的 v0.51.1 npm 包初始化；上游完整历史/归档因网络中断没有一并拉取。已推送到新建 GitHub 仓库 `caosu2016/dsh-music-panel-library-hub`
 
-## Android 0.11.3（当前推荐）
+## Android 0.11.3（稳定回退版）
 
 APK：[dist/shiyinku-0.11.3-debug.apk](dist/shiyinku-0.11.3-debug.apk)  
 SHA-256：`95E264603BAFB9CF06E8B0343D455A4C9864AD58A1C8224D60D5326A9E89817A`
 
-这是最后一次需要手动安装的升级基础。安装后：
+这是原本需要手动安装的稳定升级基础。2026-12-20 晚已将试验构建 `0.12.0-poc8`（versionCode 23）发布到同一局域网更新清单，供当前测试设备继续升级；`0.11.3` 的说明保留如下。安装后：
 
 - App 启动时自动向 PC Hub 请求 `/app/latest.json`，比较 versionCode。
 - 非计费网络自动下载新 APK 到缓存并核对大小、SHA-256；手动点“检查 App 更新 / 重新检查/下载”时允许在计费网络下载。
@@ -90,7 +90,7 @@ SHA-256：`4F50A580E05663E1D22B2035D546362DE1E9328E0B7F203087959C2D0FC13587`
 - Android 直接向 QQ 公开 `vkey.GetVkeyServer` 接口请求 `purl`，把 `sip + purl` 交给同一 ExoPlayer；未登录匿名请求没有返回完整地址时会提示失败，仍可点 QQ 原页。
 - 对「日曲」127 首缺歌做了匿名 vkey 探测，只有 `It’s Going Down Now` 一首返回完整播放地址（m4a）；其余没有把空 `purl` 当作成功。
 - 模拟器实测点击后 `dumpsys media_session` 为 `PLAYING`，位置约 5.9s → 23.9s 推进，包名仍为 `com.breezeshaw.musiclibrary`，无播放异常。截图 `D:\AndroidDev\qq-poc.png`。
-- **仍未完成**：QQ 手机扫码登录、登录后权限/会员曲、统一播放队列、大歌单、后台切歌。此构建是技术验证，不是完整可用版本，未推送更新通道。
+- **仍未完成**：QQ 手机扫码登录、登录后权限/会员曲、统一播放队列、大歌单、后台切歌。此构建是技术验证，不是完整可用版本；当时没有单独发布，当前更新清单已直接指向后续的 `0.12.0-poc8`。
 
 ### 0.12.0-poc4：跨平台队列验证
 
@@ -137,6 +137,7 @@ SHA-256：`047FCB8774E51D0ED3B003D066A814640E3FC052762D2C15412826E8A3CFFC43`
 
 - 动态手机队列设置 `autoSkipBudget=items.size-1`；当 Media3 抛 `onPlayerError` 且队列还有下一首时，自动 `seekToNextMediaItem` 并显示“已自动跳到下一首”，避免一首在线流失效卡住队列。
 - 已编译构建通过；**未做故障注入实测**（未故意破坏音频流验证自动跳转），仍需下一轮模拟器验证。
+- 更新清单 `D:\AndroidDev\music-hub\apk\latest.json` 已发布 `0.12.0-poc8`（versionCode 23、文件大小 39,667,337、SHA-256 同上）。旧版 `0.11.3`/POC7 可检测到它；已安装 POC8 的会显示已是最新版本。在线歌单读取仍依赖 PC Hub，手机端直连只取代了音频播放那一步。
 
 ## 验证状态（2026-12-19）
 
