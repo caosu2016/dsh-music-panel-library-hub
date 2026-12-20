@@ -95,6 +95,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
     private val app = application
     private var neteaseLoginJob: Job? = null
+    private var autoSkipBudget = 0
     private val controllerReady = CompletableDeferred<MediaController>()
     private val controllerFuture: ListenableFuture<MediaController>
     private var controller: MediaController? = null
@@ -114,6 +115,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            val active = controller
+            if (autoSkipBudget > 0 && active?.hasNextMediaItem() == true) {
+                autoSkipBudget--
+                active.seekToNextMediaItem()
+                _uiState.update {
+                    it.copy(
+                        isPlaying = false,
+                        error = null,
+                        onlineImportMessage = "“${it.nowPlaying?.title ?: "在线歌曲"}”播放失败，已自动跳到下一首。",
+                    )
+                }
+                return
+            }
             _uiState.update {
                 it.copy(
                     isPlaying = false,
@@ -275,6 +289,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val active = playbackController() ?: return@launch
                 active.setMediaItems(items.map(::mediaItem), 0, 0)
+                autoSkipBudget = items.size - 1
                 active.prepare()
                 active.play()
                 val first = items.first()
@@ -323,6 +338,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 val active = playbackController() ?: return@launch
                 active.setMediaItems(items.map(::mediaItem), 0, 0)
+                autoSkipBudget = 1
                 active.prepare()
                 active.play()
                 _uiState.update { it.copy(nowPlaying = items.first(), isPlaying = false, error = null) }

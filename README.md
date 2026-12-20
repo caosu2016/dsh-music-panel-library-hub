@@ -130,6 +130,14 @@ SHA-256：`EEC1078E87068363D83ECEE9DFE88B79958C2887943E056A9DF4BC3AB2E3AEBD`
 - 模拟器里推入并扫描一首《ROBOTICS;NOTES》FLAC 后，手机本机曲库 3 首；从网易云《チームの地力》开始同一队列可完整播放 5 首，分布为 **手机本机 1、PC 2、手机在线 2**，跳过 7 首。截图 `D:\AndroidDev\phone-local-queue.png`。
 - 这仍是试验功能；大歌单持久化/编辑和真实登录后的权限曲未完成。
 
+### 0.12.0-poc8：播放失败自动跳过
+
+APK：[dist/shiyinku-0.12.0-poc8.apk](dist/shiyinku-0.12.0-poc8.apk)  
+SHA-256：`047FCB8774E51D0ED3B003D066A814640E3FC052762D2C15412826E8A3CFFC43`
+
+- 动态手机队列设置 `autoSkipBudget=items.size-1`；当 Media3 抛 `onPlayerError` 且队列还有下一首时，自动 `seekToNextMediaItem` 并显示“已自动跳到下一首”，避免一首在线流失效卡住队列。
+- 已编译构建通过；**未做故障注入实测**（未故意破坏音频流验证自动跳转），仍需下一轮模拟器验证。
+
 ## 验证状态（2026-12-19）
 
 已在 Android 16 x86_64 模拟器和本机真实 DSH/Navidrome 环境验证：

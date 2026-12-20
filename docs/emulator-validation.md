@@ -103,3 +103,8 @@
 - 模拟器（versionCode 22）ADB 推入《ROBOTICS;NOTES》FLAC 到 `/sdcard/Music/ROBOTICS_NOTES_test.flac` 并触发媒体扫描、应用重新扫描后，本机曲库显示 3 首并出现该歌。
 - 从网易云日曲《チームの地力》点手机直连：12 首候选中完整队列 5 首，提示“手机本机 1、PC 2、手机在线 2，跳过 7 首”。`media_session queue size=5, active item id=0, PLAYING`，无异常。截图 `D:\AndroidDev\phone-local-queue.png`。
 - 未完成：真实账号扫码后权限曲、真正大歌单持久化、失败自动回退、队列界面可视化。
+
+### 0.12.0-poc8：Media3 播放错误自动跳过（仅构建，待验证）
+
+- `playOnlineQueueFrom`/`playMixedQueuePoc` 设置 `autoSkipBudget`；`Player.Listener.onPlayerError` 在还有下一项时 `seekToNextMediaItem()`，并用 `onlineImportMessage` 提示。
+- versionCode 23，Gradle assembleDebug 通过；未做故障注入实测，暂不把该行为计为验证通过。
