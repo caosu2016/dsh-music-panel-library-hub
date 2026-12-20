@@ -43,7 +43,7 @@
     <div id="detail"></div>
   </div>
   <div class="card"><h2>操作结果</h2><div id="log" class="muted">尚未操作</div></div>
-  <p class="muted">如果不小心关闭本页，请重新双击 PC 项目里的 <code>open-big-playlist-admin.cmd</code>。</p>
+  <p class="muted">如果不小心关闭本页，请从 DSH 音乐面板顶栏或设置页的「大歌单管理」按钮重新打开。</p>
 </main>
 <script>
 const query = new URLSearchParams(location.search)
@@ -64,7 +64,7 @@ function selectedSources(){
   return [...document.querySelectorAll('.source input:checked')].map(e=>({provider:e.dataset.provider,id:e.dataset.id}))
 }
 async function loadAll(){
-  document.getElementById('tokenState').textContent = token ? '连接令牌已从本机快捷入口带入；不会显示在这里。' : '没有连接令牌，请通过 open-big-playlist-admin.cmd 打开本页。'
+  document.getElementById('tokenState').textContent = token ? '本机管理入口已验证；连接令牌不会显示在这里。' : '没有连接令牌，请关闭本页，从 DSH 音乐面板顶栏或设置页的「大歌单管理」按钮打开。'
   if(!token)return
   try{
     await Promise.all([loadSources(), loadPlaylists()])

@@ -47,6 +47,11 @@ test('Hub stores, merges, renames, adds/removes and persists big playlists', asy
     const adminPage = await fetch(`http://127.0.0.1:${hub.getPort()}/big-playlists/manage`)
     assert.equal(adminPage.status, 200)
     assert.match(await adminPage.text(), /独乐库 · 大歌单管理/)
+    const adminEntry = await fetch(`http://127.0.0.1:${hub.getPort()}/big-playlists/admin`, { redirect: 'manual' })
+    assert.equal(adminEntry.status, 302)
+    assert.match(adminEntry.headers.get('location'), /^\/big-playlists\/manage\?token=[0-9a-f]{64}$/)
+    const redirectedPage = await fetch(`http://127.0.0.1:${hub.getPort()}${adminEntry.headers.get('location')}`)
+    assert.equal(redirectedPage.status, 200)
 
     let result = await call('/big-playlists')
     assert.equal(result.status, 200)

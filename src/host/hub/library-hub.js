@@ -278,6 +278,13 @@ export function createLibraryHub(options) {
     return crypto.timingSafeEqual(Buffer.from(sha256Hex(supplied), 'hex'), Buffer.from(expected, 'hex'))
   }
 
+  async function adminToken() {
+    if (typeof options.token === 'string' && /^[0-9a-f]{64}$/i.test(options.token)) return options.token
+    const session = await getNavidromeSession()
+    if (session?.password) return sha256Hex(String(session.password) + TOKEN_SUFFIX)
+    return ''
+  }
+
   function ipv(provider) {
     if (!PROVIDERS.has(provider)) throw new Error('目前只支持 QQ 音乐和网易云音乐')
   }
@@ -502,6 +509,20 @@ export function createLibraryHub(options) {
           'cache-control': 'no-store',
         })
         response.end(page)
+        return
+      }
+      if (request.method === 'GET' && url.pathname === '/big-playlists/admin') {
+        const remote = request.socket.remoteAddress || ''
+        if (remote !== '127.0.0.1' && remote !== '::1' && remote !== '::ffff:127.0.0.1') {
+          return sendJson(response, 403, { ok: false, error: '大歌单管理只能从 PC 本机打开' })
+        }
+        const token = await adminToken()
+        if (!token) return sendJson(response, 503, { ok: false, error: '暂时无法生成管理入口，请确认 Navidrome 已连接' })
+        response.writeHead(302, {
+          'location': '/big-playlists/manage?token=' + token,
+          'cache-control': 'no-store',
+        })
+        response.end()
         return
       }
       if (!(await authorized(request))) return sendJson(response, 401, { ok: false, error: 'Unauthorized' })

@@ -49444,6 +49444,21 @@ window.__ModuleLoader__.load({
             h('span', { className: 'mp-sheet-tab-label' }, t(item.label)),
           ))
         })
+        items.push(h('div', { key: 'nav-group-bigplaylist', className: 'mp-sheet-nav-group' }, '大歌单'))
+        items.push(h(
+          'button',
+          {
+            key: 'bigplaylist-admin',
+            type: 'button',
+            className: 'mp-sheet-tab',
+            title: '在 PC 端管理大歌单',
+            onClick: function () {
+              window.open('http://127.0.0.1:4534/big-playlists/admin', '_blank', 'noopener,noreferrer')
+            },
+          },
+          icon('list', 15),
+          h('span', { className: 'mp-sheet-tab-label' }, '大歌单管理（PC）'),
+        ))
         return items
       }
 
@@ -56684,6 +56699,7 @@ window.__ModuleLoader__.load({
               )
             : null,
         ),
+        h(Button, { variant: 'ghost', size: 'sm', icon: 'list', title: '在 PC 端管理大歌单', onClick: function () { window.open('http://127.0.0.1:4534/big-playlists/admin', '_blank', 'noopener,noreferrer') } }, '大歌单管理'),
         h(IconButton, { icon: 'settings', size: 16, title: t('page.settings'), onClick: function () { pushLayer('settings') } }),
         contactOpen ? h(P3ContactDialog, { onClose: function () { setContactOpen(false) } }) : null,
       )
