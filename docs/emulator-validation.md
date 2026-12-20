@@ -131,7 +131,7 @@
 - 在详情点「播放大歌单」：18 首候选中得到 9 首可播放（手机本机 0、PC 2、手机在线 7），跳过 9；Media3 `queue size=9`、`PLAYING`、当前《Da Capo / HOYO-MiX》。没有 12 首上限；按整张歌单从第一首解析。
 - 截图：`D:\AndroidDev\bigplaylist-list.png`、`bigplaylist-detail.png`、`bigplaylist-dialog.png`、`bigplaylist-admin.png`。
 - 测试创建的临时大歌单已通过 API 删除。PC 管理页已确认可加载、列表可见。
-- 环境副作用：为加载 Hub 新模块重载音乐插件后 QQ 在线源超时（重载前正常），网易云正常。需要完整重启 DSH；必要时在 PC 音乐面板重新授权 QQ。该超时不是大歌单接口错误。
+- 环境副作用：为加载 Hub 新模块重载音乐插件后曾出现 QQ 在线源超时（重载前与网易云正常）；用户完整退出并重开 DSH 后恢复。恢复后复核 QQ 在线歌单接口 200（5 个歌单），新大歌单接口与管理页均 200。该超时不是大歌单接口错误。
 
 ### 0.12.0-poc8：Media3 播放错误自动跳过（仅构建，待验证）
 
