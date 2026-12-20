@@ -1,5 +1,10 @@
 # 换电脑：代码、签名密钥和独有数据
 
+> 本文件同时是 DSH 技能 `du-le-ku-migration` 的参考文件。技能入口：
+> `C:\Users\BreezeShaw\.dsh\skills\du-le-ku-migration\SKILL.md`。
+> 两个项目仓库的 `.dsh/skills/du-le-ku-migration/` 和 OneDrive 的
+> `迁移材料\du-le-ku-migration\` 也各有可随备份恢复的副本。
+
 ## 代码（Git）
 
 PC 插件和 Android App 现在都在同一个 GitHub 仓库的两个分支：
@@ -19,6 +24,11 @@ git clone -b android-main https://github.com/caosu2016/dsh-music-panel-library-h
 公开读取可用 HTTPS。要推送回 GitHub 则需要有该 GitHub 账号权限，可用 SSH key 或 GitHub 登录。
 当前机器到 GitHub 的 SSH 直连地址是 `ssh://git@ssh.github.com:443/caosu2016/dsh-music-panel-library-hub.git`；
 旧的 `ssh://dsh-github/...` 依赖的本地代理不在时会失败。
+
+克隆出的两个仓库都带 `.dsh\skills\du-le-ku-migration\`。新电脑若还没有该 DSH 用户技能，
+把这个文件夹复制到 `<用户目录>\.dsh\skills\du-le-ku-migration\`（保留里面的
+`references\migration.md`）。OneDrive 的 `迁移材料\du-le-ku-migration\` 也有完整副本。
+以后在对话里提到「换电脑 / 迁移独乐库 / 继续独乐库」时，技能会提示先读这份文件。
 
 本机两个仓库的 `origin` 都已指向这个仓库：PC 插件跟踪 `origin/main`，Android 跟踪 `origin/android-main`。
 Android 是独立历史，不要合并到 `main`。
