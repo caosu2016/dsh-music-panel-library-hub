@@ -206,48 +206,79 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Feasibility POC: resolve a NetEase stream in the app and feed it to ExoPlayer. */
-    fun playNeteaseDirect(song: OnlineSong) {
-        if (song.provider != "netease") return
-        viewModelScope.launch {
-            _uiState.update { it.copy(onlineError = null) }
-            try {
-                val stream = withContext(Dispatchers.IO) { NeteaseClient.resolveSong(app, song.id) }
-                if (stream.trialOnly) {
-                    _uiState.update { it.copy(onlineError = "“${song.title}”当前只能取得试听片段；登录/VIP 权限支持尚未接入。") }
-                    return@launch
+    private suspend fun resolveMobileItem(song: OnlineSong): PlaybackItem? {
+        return try {
+            when (song.provider) {
+                "netease" -> {
+                    val stream = NeteaseClient.resolveSong(app, song.id)
+                    if (stream.trialOnly) null
+                    else PlaybackItem("netease:${song.id}", song.title, song.artist, stream.url)
                 }
-                val item = PlaybackItem("netease:${song.id}", song.title, song.artist, stream.url)
-                _uiState.update { it.copy(nowPlaying = item, isPlaying = false, error = null) }
+                "qq" -> {
+                    val mid = QqMusicClient.songMidFromExternalUrl(song.externalUrl) ?: return null
+                    val stream = QqMusicClient.resolveSong(mid)
+                    PlaybackItem("qq:${song.id}", song.title, song.artist, stream.url)
+                }
+                else -> null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * POC: build a real Media3 queue from up to 12 successive tracks of the
+     * currently opened online playlist. Only full streams are queued; previews,
+     * login-gated and unavailable tracks are skipped and reported.
+     */
+    private fun playOnlineQueueFrom(song: OnlineSong) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(onlineError = null, onlineImportMessage = "正在解析手机播放队列…") }
+            try {
+                val songs = _uiState.value.onlineDetail?.songs ?: listOf(song)
+                val start = songs.indexOfFirst { it.id == song.id && it.provider == song.provider }.coerceAtLeast(0)
+                val candidates = songs.drop(start).take(12)
+                val items = ArrayList<PlaybackItem>()
+                var skipped = 0
+                for (candidate in candidates) {
+                    val item = withContext(Dispatchers.IO) { resolveMobileItem(candidate) }
+                    if (item == null) skipped++ else items += item
+                }
+                if (items.isEmpty()) {
+                    throw IllegalStateException("从这首起的最近 ${candidates.size} 首都没有完整可播放地址（可能需要登录或会员）")
+                }
                 val active = playbackController() ?: return@launch
-                active.setMediaItem(mediaItem(item))
+                active.setMediaItems(items.map(::mediaItem), 0, 0)
                 active.prepare()
                 active.play()
+                val first = items.first()
+                val startNote = if (first.key == "${song.provider}:${song.id}") "从“${song.title}”开始"
+                else "“${song.title}”没有完整流已跳过，从“${first.title}”开始"
+                _uiState.update {
+                    it.copy(
+                        nowPlaying = first,
+                        isPlaying = false,
+                        onlineError = null,
+                        onlineImportMessage = "手机播放队列：$startNote，向后尝试 ${candidates.size} 首，可完整播放 ${items.size} 首，跳过 $skipped 首。",
+                    )
+                }
             } catch (error: Exception) {
-                _uiState.update { it.copy(onlineError = "手机直连网易云失败：${error.message ?: "未知错误"}") }
+                _uiState.update {
+                    it.copy(
+                        onlineImportMessage = null,
+                        onlineError = "手机在线队列失败：${error.message ?: "未知错误"}",
+                    )
+                }
             }
         }
     }
 
-    /** POC: resolve a QQ Music anonymous full-track vkey in-app and use ExoPlayer. */
+    fun playNeteaseDirect(song: OnlineSong) {
+        if (song.provider == "netease") playOnlineQueueFrom(song)
+    }
+
     fun playQqDirect(song: OnlineSong) {
-        if (song.provider != "qq") return
-        viewModelScope.launch {
-            _uiState.update { it.copy(onlineError = null) }
-            try {
-                val mid = QqMusicClient.songMidFromExternalUrl(song.externalUrl)
-                    ?: throw IllegalStateException("QQ 歌曲链接中没有 songmid")
-                val stream = withContext(Dispatchers.IO) { QqMusicClient.resolveSong(mid) }
-                val item = PlaybackItem("qq:${song.id}", song.title, song.artist, stream.url)
-                _uiState.update { it.copy(nowPlaying = item, isPlaying = false, error = null) }
-                val active = playbackController() ?: return@launch
-                active.setMediaItem(mediaItem(item))
-                active.prepare()
-                active.play()
-            } catch (error: Exception) {
-                _uiState.update { it.copy(onlineError = "手机直连 QQ 音乐失败：${error.message ?: "未知错误"}") }
-            }
-        }
+        if (song.provider == "qq") playOnlineQueueFrom(song)
     }
 
     /** POC: put one verified QQ stream and one verified NetEase stream in one Media3 queue. */

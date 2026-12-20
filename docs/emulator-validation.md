@@ -82,3 +82,10 @@
 - 模拟器（versionCode 19）在线歌单页点击「跨平台队列试验：QQ → 网易云」：`dumpsys media_session` 显示同一 `com.breezeshaw.musiclibrary` 会话 `queue size=2, active item id=0`，metadata 为《It’s Going Down Now / Atlus Sound Team》，状态 PLAYING。
 - 发送 `adb shell input keyevent KEYCODE_MEDIA_NEXT` 后：`active item id=1`、metadata《チームの地力 / 林ゆうき》、同一包继续 PLAYING（position 约3.0s，buffered 65KB），UI“正在播放”同步更新；logcat 无 ExoPlaybackException/FATAL。
 - 截图：`D:\AndroidDev\mixed-queue.png`。这是固定两首测试流的队列底层 POC，不是最终大歌单或完整订阅权限支持。
+
+### 0.12.0-poc5：在线歌单动态手机队列
+
+- `playOnlineQueueFrom` 从用户当前点的歌开始，顺序尝试当前在线歌单后续 12 首；网易云用 `NeteaseClient`，QQ 用 `QqMusicClient`，只把完整流（非试听、有完整地址）加入同一个 `ExoPlayer.setMediaItems`。
+- 模拟器（versionCode 20）：网易云「日曲」从「チームの地力」点击实验结果提示“从‘チームの地力’开始，向后尝试 12 首，可完整播放 5 首，跳过 7 首”，`dumpsys media_session` 同包 `queue size=5, active item id=0`、PLAYING、metadata チームの地力。
+- 发送系统下一首后 `active item id=1`，metadata 变为《ROBOTICS;NOTES / 林ゆうき》，queue size=5，PLAYING，position 重新开始，无 ExoPlaybackException/FATAL。截图 `D:\AndroidDev\dynamic-queue.png`。
+- 未验证：实际账号登录后的 VIP/会员曲、超过 12 首或整个大歌单的完整解析、备用平台自动切换、离线/在线队列持久化。

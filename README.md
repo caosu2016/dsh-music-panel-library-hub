@@ -101,6 +101,16 @@ SHA-256：`3E313889DFA2F1A5270806A0D8A669CB5ED72681FD390501822930BEEE9291CF`
 - 模拟器实测：点击后 `queue size=2, active item id=0`，播放 QQ《It’s Going Down Now》；发送系统 `KEYCODE_MEDIA_NEXT` 后 `active item id=1`，同一包继续 `PLAYING` 网易云《チームの地力》，metadata 与队列状态一致，无 ExoPlaybackException/FATAL。截图 `D:\AndroidDev\mixed-queue.png`。
 - 这只是队列底层可行性 POC：使用两首固定测试流，尚未把大歌单/全部本地曲目动态接入队列；登录后权限曲、自动尝试备用源、后台切歌仍待实现。
 
+### 0.12.0-poc5：从在线歌单动态组装手机播放队列
+
+APK：[dist/shiyinku-0.12.0-poc5.apk](dist/shiyinku-0.12.0-poc5.apk)  
+SHA-256：`C4B41D2142D2DE68BC22949D14B2CF03E78F630F42A89F2525C4B6673EFA9DBB`
+
+- 「手机直连（试验）」不再只播一首：从当前歌单所点歌曲开始，顺序尝试后续最多 12 首，只把取得完整流的歌曲加入同一个 Media3 队列；试听/无权限/无地址跳过，并显示成功与跳过数量。
+- 模拟器实测：网易云「チームの地力」起尝试 12 首，得到 **5 首**可完整播放队列，跳过 7 首；`dumpsys media_session` 显示同一播放器 `queue size=5, active item id=0`。
+- 按系统下一首后 `active item id=1`，正确跳过不可播项，开始播放《ROBOTICS;NOTES / 林ゆうき》；播放器始终是 `com.breezeshaw.musiclibrary`，无异常。截图 `D:\AndroidDev\dynamic-queue.png`。
+- 仍然是匿名免费流 POC：未验证手机登录成功后的权限曲；最多向后探测 12 首；尚未与真正的大歌单/本地曲和PC主库来源合并为统一队列。
+
 ## 验证状态（2026-12-19）
 
 已在 Android 16 x86_64 模拟器和本机真实 DSH/Navidrome 环境验证：
