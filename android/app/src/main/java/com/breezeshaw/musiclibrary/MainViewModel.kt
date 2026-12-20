@@ -27,6 +27,7 @@ import com.breezeshaw.musiclibrary.data.NeteaseClient
 import com.breezeshaw.musiclibrary.data.NeteaseAuthClient
 import com.breezeshaw.musiclibrary.data.NeteaseSessionStore
 import com.breezeshaw.musiclibrary.data.QqMusicClient
+import com.breezeshaw.musiclibrary.data.QqSessionStore
 import com.breezeshaw.musiclibrary.data.QqStream
 import com.breezeshaw.musiclibrary.data.normalizePcServer
 import com.breezeshaw.musiclibrary.data.Track
@@ -70,6 +71,7 @@ data class LibraryUiState(
     val neteaseLoginVisible: Boolean = false,
     val neteaseLoginQrUrl: String? = null,
     val neteaseLoginStatus: String? = null,
+    val qqLoggedIn: Boolean = false,
     val updateInfo: AppUpdateInfo? = null,
     val updateChecking: Boolean = false,
     val updateDownloading: Boolean = false,
@@ -172,6 +174,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     pcConfigured = config != null,
                     pcLastSync = PcPreferences.lastSync(app),
                     neteaseLoggedIn = NeteaseSessionStore.read(app) != null,
+                    qqLoggedIn = QqSessionStore.read(app) != null,
                 )
             }
             if (config != null) {
@@ -268,7 +271,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 "qq" -> {
                     val mid = QqMusicClient.songMidFromExternalUrl(song.externalUrl) ?: return null
-                    val stream = QqMusicClient.resolveSong(mid)
+                    val stream = QqMusicClient.resolveSong(mid, QqSessionStore.read(app))
                     PlaybackItem("qq:${song.id}", song.title, song.artist, stream.url)
                 }
                 else -> null
@@ -349,7 +352,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(onlineError = null) }
             try {
-                val qq = withContext(Dispatchers.IO) { QqMusicClient.resolveSong("000XFMJL3VYXrh") }
+                val qq = withContext(Dispatchers.IO) { QqMusicClient.resolveSong("000XFMJL3VYXrh", QqSessionStore.read(app)) }
                 val netease = withContext(Dispatchers.IO) { NeteaseClient.resolveSong(app, "29812407") }
                 val items = listOf(
                     PlaybackItem("qq:468153720", "It’s Going Down Now", "Atlus Sound Team", qq.url),
@@ -443,6 +446,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
+    }
+
+    fun refreshQqLogin() {
+        _uiState.update { it.copy(qqLoggedIn = QqSessionStore.read(app) != null) }
     }
 
     private fun mediaItem(item: PlaybackItem): MediaItem =

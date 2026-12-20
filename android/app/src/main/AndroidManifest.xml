@@ -27,6 +27,9 @@
         <activity
             android:name=".NeteaseWebLoginActivity"
             android:exported="false" />
+        <activity
+            android:name=".QqWebLoginActivity"
+            android:exported="false" />
         <service
             android:name=".PlaybackService"
             android:exported="true"

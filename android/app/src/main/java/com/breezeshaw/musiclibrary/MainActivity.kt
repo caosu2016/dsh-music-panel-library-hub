@@ -95,6 +95,9 @@ class MainActivity : ComponentActivity() {
                 val neteaseWebLoginLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.StartActivityForResult(),
                 ) { viewModel.refreshNeteaseLogin() }
+                val qqWebLoginLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.StartActivityForResult(),
+                ) { viewModel.refreshQqLogin() }
                 LaunchedEffect(hasPermission) {
                     if (hasPermission) viewModel.refresh()
                 }
@@ -110,6 +113,7 @@ class MainActivity : ComponentActivity() {
                     onStartNeteaseLogin = viewModel::startNeteaseLogin,
                     onCancelNeteaseLogin = viewModel::cancelNeteaseLogin,
                     onOpenNeteaseLogin = { neteaseWebLoginLauncher.launch(Intent(context, NeteaseWebLoginActivity::class.java)) },
+                    onOpenQqLogin = { qqWebLoginLauncher.launch(Intent(context, QqWebLoginActivity::class.java)) },
                     onPlayMixedQueuePoc = viewModel::playMixedQueuePoc,
                     onConnectPc = viewModel::connectPc,
                     onSyncPc = viewModel::syncPc,
@@ -159,6 +163,7 @@ private fun LibraryScreen(
     onStartNeteaseLogin: () -> Unit,
     onCancelNeteaseLogin: () -> Unit,
     onOpenNeteaseLogin: () -> Unit,
+    onOpenQqLogin: () -> Unit,
     onPlayMixedQueuePoc: () -> Unit,
     onConnectPc: (String, String, String) -> Unit,
     onSyncPc: () -> Unit,
@@ -266,6 +271,7 @@ private fun LibraryScreen(
                     onStartNeteaseLogin = onStartNeteaseLogin,
                     onCancelNeteaseLogin = onCancelNeteaseLogin,
                     onOpenNeteaseLogin = onOpenNeteaseLogin,
+                    onOpenQqLogin = onOpenQqLogin,
                     onPlayMixedQueuePoc = onPlayMixedQueuePoc,
                 )
                 return@Column

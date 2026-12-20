@@ -72,6 +72,7 @@ internal fun OnlinePlaylistTab(
     onStartNeteaseLogin: () -> Unit,
     onCancelNeteaseLogin: () -> Unit,
     onOpenNeteaseLogin: () -> Unit,
+    onOpenQqLogin: () -> Unit,
     onPlayMixedQueuePoc: () -> Unit,
 ) {
     val detail = state.onlineDetail
@@ -99,10 +100,17 @@ internal fun OnlinePlaylistTab(
             TextButton(onClick = onRefresh, enabled = state.pcConfigured && !state.onlinePlaylistsLoading) {
                 Text(if (state.onlinePlaylistsLoading) "读取中…" else "刷新")
             }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (state.neteaseLoggedIn) {
                 Text("网易云已登录", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             } else {
                 TextButton(onClick = onOpenNeteaseLogin) { Text("网易云登录") }
+            }
+            if (state.qqLoggedIn) {
+                Text("QQ 音乐已登录", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            } else {
+                TextButton(onClick = onOpenQqLogin) { Text("QQ 音乐登录") }
             }
         }
         NeteaseLoginPanel(state, onCancel = onCancelNeteaseLogin)

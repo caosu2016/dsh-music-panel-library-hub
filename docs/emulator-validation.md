@@ -110,6 +110,13 @@
 - 模拟器（versionCode 26）从「在线歌单」点「网易云登录」，界面显示“网易云音乐官网登录”标题与取消按钮，网页显示网易云 Logo、“登录「网易云音乐」账号”、“手机号登录”以及服务条款复选框；未跳转官方 App，无崩溃。截图 `D:\AndroidDev\netease-weblogin.png`。
 - 登录成功检测：CookieManager 中 `MUSIC_U=` 出现后保存到 `NeteaseSessionStore` 并返回；用户随后在真机实际登录并确认测试通过（2026-12-20）。原二维码方案保留为“用另一台设备扫码登录”备用。
 
+### 0.12.0-poc12：QQ 音乐同屏 WebView 登录
+
+- 新增 `QqWebLoginActivity`（不导出）与独立 `QqSessionStore`：WebView 用桌面 UA 打开 `https://y.qq.com/`，页面载入 1.5 秒后自动触发官网的 `.top_login__link` 登录窗口；用户在窗口内点「账密登录」输入 QQ 号和密码。
+- 模拟器（versionCode 27）：在线歌单页显示「QQ 音乐登录」；点击后看到 App 内官网登录窗口及「账密登录」入口，未跳官方 App，无崩溃。截图 `D:\AndroidDev\qq-login-web.png`。
+- Cookie 检测：`CookieManager.getCookie("https://y.qq.com")` 同时含 `qqmusic_key`/`qm_keyst` 和 `uin`/`qqmusic_uin` 时保存 `QqSessionStore` 并返回；`QqMusicClient` 登录态请求带 Cookie、uin、authst 与 `comm.ct=19`，失败回退匿名。
+- **未验证**：真实 QQ 账号的账密登录成功、Cookie 捕获与登录后 `purl` 权限变化。QQ 网页没有短信验证码登录，只能官方账密或另一台设备扫码。
+
 ### 0.12.0-poc8：Media3 播放错误自动跳过（仅构建，待验证）
 
 - `playOnlineQueueFrom`/`playMixedQueuePoc` 设置 `autoSkipBudget`；`Player.Listener.onPlayerError` 在还有下一项时 `seekToNextMediaItem()`，并用 `onlineImportMessage` 提示。

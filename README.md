@@ -174,6 +174,17 @@ SHA-256：`5387DAD7F66A63B1815ED2D6D8C071712ABCD30A4004F04A7C501EA392A7057E`
 - 登录成功后，从 WebView 的官方站 Cookie 中检测 `MUSIC_U`，经 Android Keystore 加密保存；返回 App 自动显示已登录。保留「用另一台设备扫码登录」备用入口。
 - 模拟器实测：点击后成功打开 `https://music.163.com/m/login` 对应的官网登录页，屏幕显示网易 Logo、“登录「网易云音乐」账号”、“手机号登录”和条款勾选框；WebView 未跳官方 App。**用户随后在真机实际登录并确认测试通过。**
 
+### 0.12.0-poc12：QQ 音乐同屏登录
+
+APK：[dist/shiyinku-0.12.0-poc12.apk](dist/shiyinku-0.12.0-poc12.apk)  
+SHA-256：`A11F9AC8627BDFB85CFDD9B88C9C17D4EBD27B13A927D2F767F9C4F6982DCA0E`
+
+- 在线歌单页新增「QQ 音乐登录」按钮：App 内 WebView 打开 QQ 音乐官网并自动唤起官方登录窗口。
+- QQ 官方网页当前只提供 QQ/微信扫码与「账密登录」，没有手机号短信验证码登录。同屏操作需在登录窗口点蓝色「账密登录」，输入 QQ 号和密码、勾选协议。
+- 登录成功后，从 WebView 的 QQ 官方站 Cookie 中检查 `qqmusic_key`/`qm_keyst` 和 `uin`/`qqmusic_uin`，用独立的 Android Keystore AES-GCM 存储 `QqSessionStore` 加密保存。
+- 手机 QQ 取流请求会在会话存在时带 Cookie、账号 `uin`、`authst`，并切换 `comm.ct=19`；若登录票据不可用则回退匿名请求，保留原有免费曲能力。
+- 模拟器实测（versionCode 27）：在线歌单页出现「QQ 音乐登录」，点击后官网登录窗口可见「账密登录」入口，无崩溃。**真实 QQ 账号登录成功、会话保存与登录后取流尚未验证。**
+
 ## 验证状态（2026-12-19）
 
 已在 Android 16 x86_64 模拟器和本机真实 DSH/Navidrome 环境验证：
