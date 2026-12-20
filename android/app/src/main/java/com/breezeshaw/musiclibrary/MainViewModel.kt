@@ -197,24 +197,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun play(track: Track) {
-        val item = PlaybackItem("local:${track.mediaId}", track.title, track.artist, track.uri)
-        _uiState.update { it.copy(nowPlaying = item, isPlaying = false, error = null) }
+        val tracks = _uiState.value.tracks.ifEmpty { listOf(track) }
+        val items = tracks.map { PlaybackItem("local:${it.mediaId}", it.title, it.artist, it.uri) }
+        val start = tracks.indexOfFirst { it.mediaId == track.mediaId }.coerceAtLeast(0)
+        _uiState.update { it.copy(nowPlaying = items[start], isPlaying = false, error = null) }
         viewModelScope.launch {
             val active = playbackController() ?: return@launch
-            active.setMediaItem(mediaItem(item))
+            active.setMediaItems(items.map(::mediaItem), start, 0)
+            autoSkipBudget = 0
             active.prepare()
             active.play()
         }
     }
 
     fun playPc(track: PcTrack) {
-        val localPath = track.offlinePath?.takeIf { File(it).exists() }
-        val url = localPath?.let { Uri.fromFile(File(it)).toString() } ?: PcSync.streamUrl(app, track.id) ?: return
-        val item = PlaybackItem("pc:${track.id}", track.title, track.artist, url)
-        _uiState.update { it.copy(nowPlaying = item, isPlaying = false, error = null) }
+        val tracks = _uiState.value.pcTracks.ifEmpty { listOf(track) }
+        val items = tracks.mapNotNull { pc ->
+            val localPath = pc.offlinePath?.takeIf { File(it).exists() }
+            val url = localPath?.let { Uri.fromFile(File(it)).toString() } ?: PcSync.streamUrl(app, pc.id)
+            url?.let { PlaybackItem("pc:${pc.id}", pc.title, pc.artist, it) }
+        }
+        val start = items.indexOfFirst { it.key == "pc:${track.id}" }
+        if (start < 0) {
+            _uiState.update { it.copy(error = "无法取得“${track.title}”的播放地址") }
+            return
+        }
+        _uiState.update { it.copy(nowPlaying = items[start], isPlaying = false, error = null) }
         viewModelScope.launch {
             val active = playbackController() ?: return@launch
-            active.setMediaItem(mediaItem(item))
+            active.setMediaItems(items.map(::mediaItem), start, 0)
+            autoSkipBudget = 0
             active.prepare()
             active.play()
         }
