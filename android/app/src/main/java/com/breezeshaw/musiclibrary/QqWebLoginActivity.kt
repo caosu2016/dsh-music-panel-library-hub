@@ -73,7 +73,7 @@ class QqWebLoginActivity : ComponentActivity() {
         })
         root.addView(top)
         root.addView(TextView(this).apply {
-            text = "在下方官方登录窗口点「账密登录」，输入 QQ 号和密码并勾选协议。登录成功会自动保存并返回拾音库。QQ 网页登录目前没有短信验证码方式。"
+            text = "在下方官方登录窗口点「账密登录」，输入 QQ 号和密码并勾选协议。登录成功会自动保存并返回独乐库。QQ 网页登录目前没有短信验证码方式。"
             textSize = 14f
             setTextColor(Color.DKGRAY)
             setPadding(42, 4, 42, 12)

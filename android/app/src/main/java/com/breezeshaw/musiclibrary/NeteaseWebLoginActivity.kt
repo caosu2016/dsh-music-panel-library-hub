@@ -70,7 +70,7 @@ class NeteaseWebLoginActivity : ComponentActivity() {
         })
         root.addView(top)
         root.addView(TextView(this).apply {
-            text = "在下方网易云官方页面用手机号/验证码或账号登录。登录成功会自动保存并返回拾音库。"
+            text = "在下方网易云官方页面用手机号/验证码或账号登录。登录成功会自动保存并返回独乐库。"
             textSize = 14f
             setTextColor(Color.DKGRAY)
             setPadding(42, 4, 42, 14)

@@ -29,9 +29,9 @@ object ApkUpdateInstaller {
                         Uri.parse("package:${activity.packageName}"),
                     ),
                 )
-                "请先允许“拾音库”安装应用，返回后再点“安装更新”。"
+                "请先允许“独乐库”安装应用，返回后再点“安装更新”。"
             } catch (error: Exception) {
-                "请在系统设置中允许“拾音库”安装未知来源应用。"
+                "请在系统设置中允许“独乐库”安装未知来源应用。"
             }
         }
         val installer = activity.packageManager.packageInstaller
@@ -93,7 +93,7 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                     }
                 }
             }
-            PackageInstaller.STATUS_SUCCESS -> Toast.makeText(context, "更新已安装，请重新打开拾音库。", Toast.LENGTH_LONG).show()
+            PackageInstaller.STATUS_SUCCESS -> Toast.makeText(context, "更新已安装，请重新打开独乐库。", Toast.LENGTH_LONG).show()
             else -> Toast.makeText(context, "更新安装未完成：${message.ifBlank { "状态 $status" }}", Toast.LENGTH_LONG).show()
         }
     }

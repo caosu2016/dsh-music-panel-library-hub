@@ -208,7 +208,7 @@ private fun LibraryScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("拾音库", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("独乐库", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text("你的本地音乐资产", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
@@ -504,7 +504,7 @@ private fun PermissionPrompt(onRequestPermission: () -> Unit) {
         Text("允许读取本机音频", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
         Text(
-            "拾音库只读取设备上的音频文件和基础标签，用来建立你的本地音乐库；不上传文件，也不会修改音频。",
+            "独乐库只读取设备上的音频文件和基础标签，用来建立你的本地音乐库；不上传文件，也不会修改音频。",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

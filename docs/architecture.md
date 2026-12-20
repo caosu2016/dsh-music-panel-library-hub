@@ -23,7 +23,7 @@ Navidrome 0.65.0
 ├─ localhost:4533，D:\MusicLibrary，D:\MusicLibraryData
 └─ 曲库索引 / 收藏 / 歌单 / 原始音频流
 
-Android「拾音库」0.11.3
+Android「独乐库」0.11.3
 ├─ Kotlin + Jetpack Compose + Material 3
 ├─ Media3 ExoPlayer + MediaSessionService
 ├─ SQLiteOpenHelper（breeze_music.db）

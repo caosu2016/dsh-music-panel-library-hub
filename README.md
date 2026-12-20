@@ -1,4 +1,4 @@
-# 拾音库（Breeze Music Library）
+# 独乐库（Breeze Music Library）
 
 自用的 Windows + Android 个人音乐库：PC 主库是 Navidrome，Android 是随身客户端，PC 在线播放和手机库助手由 **`dsh-music-panel-breeze`**（上游 `dsh-music-panel` v0.51.1 的源码分支）承担。
 
@@ -17,7 +17,7 @@ DSH
 
 Navidrome 0.65.0（D:\MusicLibrary、D:\MusicLibraryData）：localhost:4533
 
-Android「拾音库」0.11.3：本机库、PC 库、离线下载、上传、歌单、在线账号歌单、后台播放、应用内更新
+Android「独乐库」0.11.3：本机库、PC 库、离线下载、上传、歌单、在线账号歌单、后台播放、应用内更新
 ```
 
 **0.10.0 起，4534 由 DSH 插件进程监听，不再启动独立伴生 Node 服务。** 因此上传与在线歌单需要 DSH 正在运行；Navidrome 的同步、下载、收藏、歌单管理不依赖 DSH。旧伴生脚本移到 `pc/legacy/` 留作回退参考，`pc/start-music-hub.ps1` 现在只启动 Navidrome。
@@ -65,7 +65,7 @@ APK：[dist/shiyinku-0.12.0-poc.apk](dist/shiyinku-0.12.0-poc.apk)
 SHA-256：`617DA50AF657A9D7D10690C7F1C9F11DFA34748D50FFB12A9B71141EB45381CC`
 
 - 在「在线歌单 → 网易云歌单」中，未匹配到的网易云曲目出现「手机直连（试验）」按钮。
-- APK 直接在手机请求网易云公开播放地址，交给拾音库现有 ExoPlayer 播放；不经过 PC Hub，不把音频另存为本地文件。
+- APK 直接在手机请求网易云公开播放地址，交给独乐库现有 ExoPlayer 播放；不经过 PC Hub，不把音频另存为本地文件。
 - 仅验证了网易云**无需登录即可完整播放的免费曲目**。接口返回仅试听片段时会提示并拒绝播放，不会当作完整歌曲。
 - 模拟器实测：网易云「日曲」的「チームの地力」通过手机直连成功播放；`dumpsys media_session` 状态 `PLAYING`，位置从 18.5 秒推进到 21.6 秒；播放器服务仍是 `com.breezeshaw.musiclibrary`。
 - **尚未实现**：手机端登录（当前只验证匿名免费曲）、QQ 音乐取流、正式统一队列/大歌单集成。只是单曲可行性验证，不是完整交付。
@@ -117,7 +117,7 @@ APK：[dist/shiyinku-0.12.0-poc6.apk](dist/shiyinku-0.12.0-poc6.apk)
 SHA-256：`14059ABDAF2412401814E768832E6B5485A8ADA98DD9154274D61CC37B745BEE`
 
 - 在线歌单内的动态手机队列现在逐曲优先取 PC 主库匹配曲：已有离线文件用本地路径，否则用 Navidrome 流；没有再回退手机端 QQ/网易云解析。解析结果提示本地/PC 与手机在线数量。
-- 底部正在播放栏新增「上一首」「下一首」，直接控制拾音库自己的 ExoPlayer 队列，不需要切换官方 App。
+- 底部正在播放栏新增「上一首」「下一首」，直接控制独乐库自己的 ExoPlayer 队列，不需要切换官方 App。
 - 模拟器实测：网易云「チームの地力」起 12 首候选中，可完整播放 5 首（本地/PC 3、手机在线 2），跳过 7 首；点击 App 内「下一首」后队列 `active item id=1`，元数据为《ROBOTICS;NOTES / 林友树(林ゆうき)》，同一播放器 PLAYING，无异常。截图 `D:\AndroidDev\unified-queue.png`。
 - 仍未整合真正的大歌单编辑器（尚未实现）或完整登录后的权限曲；手机本机 MediaStore 曲目也尚未纳入该在线歌单入口的优先匹配。
 
@@ -193,6 +193,16 @@ SHA-256：`16E2D20CB4719A71CA6EBABCE3D2A5F548C73356E7E1473BC001FD38AC8F2EE5`
 - 修复 `QqWebLoginActivity` 加载页完成后的一次性 1.5 秒延时点击偶尔不命中：现在改为每 750ms 检查，直到 QQ 官方登录窗口的 iframe 出现或 30 秒后停止，避免因加载慢看不到官方登录窗。
 - 模拟器（versionCode 28）实测：从在线歌单点「QQ 音乐登录」后自动打开登录窗，点击其中的「账密登录」后，官方页面显示“请输入QQ号”“请输入密码”“找回密码”、协议勾选框与登录按钮。截图 `D:\AndroidDev\qq-password-form.png`。
 - **用户真机实测通过（2026-12-20）**：网页账密登录被 QQ 官方“风险环境”拦截；最终通过 QQ 官方扫码授权完成同屏登录，页面显示「QQ 音乐已登录」。随后刷新 QQ 歌单，之前跳过的 QQ 歌曲已能完整播放。登录态 Cookie 加密保存及带 `uin`/`authst` 的手机取流得到真机验证。
+
+### 0.12.0-poc14：应用更名「独乐库」
+
+APK：[dist/shiyinku-0.12.0-poc14.apk](dist/shiyinku-0.12.0-poc14.apk)  
+SHA-256：`46150652E8AFADC71EC5044BC5746811EBC216519042CB7F772CC4F8FA6044FF`
+
+- 用户要求的显示品牌从“拾音库”改为“独乐库”，取自“众乐乐，独乐乐，孰乐”。
+- 更改了桌面/应用标签、顶部标题、权限说明、更新安装提示，以及 QQ/网易云登录页的返回文案。
+- `applicationId` 与包名保持 `com.breezeshaw.musiclibrary`，签名不变，可覆盖安装并保留现有登录状态；不用重新登录 QQ/网易云。
+- `aapt dump badging` 已确认 `application-label:'独乐库'`、versionCode 29、versionName `0.12.0-poc14`。APK 文件仍名为 `shiyinku-...` 只是为兼容既有产物路径，桌面显示名已是独乐库。
 
 ## 验证状态（2026-12-19）
 
