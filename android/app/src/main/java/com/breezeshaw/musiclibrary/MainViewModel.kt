@@ -279,10 +279,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val start = songs.indexOfFirst { it.id == song.id && it.provider == song.provider }.coerceAtLeast(0)
                 val candidates = songs.drop(start).take(12)
                 val items = ArrayList<PlaybackItem>()
+                var firstResolvedCandidate: OnlineSong? = null
                 var skipped = 0
                 for (candidate in candidates) {
                     val item = withContext(Dispatchers.IO) { resolveMobileItem(candidate) }
-                    if (item == null) skipped++ else items += item
+                    if (item == null) skipped++
+                    else {
+                        if (items.isEmpty()) firstResolvedCandidate = candidate
+                        items += item
+                    }
                 }
                 if (items.isEmpty()) {
                     throw IllegalStateException("从这首起的最近 ${candidates.size} 首都没有完整可播放地址（可能需要登录或会员）")
@@ -297,7 +302,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val localCount = items.count { it.key.startsWith("pc:") }
                 val mobileOnlineCount = items.size - localCount - phoneCount
                 val startNote = if (first.key == "${song.provider}:${song.id}") "从“${song.title}”开始"
-                else "“${song.title}”没有完整流已跳过，从“${first.title}”开始"
+                else if (firstResolvedCandidate?.id == song.id && firstResolvedCandidate?.provider == song.provider) {
+                    "从“${song.title}”开始（使用本地/PC 源）"
+                } else "“${song.title}”没有完整流已跳过，从“${first.title}”开始"
                 _uiState.update {
                     it.copy(
                         nowPlaying = first,
