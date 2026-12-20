@@ -133,6 +133,14 @@
 - 测试创建的临时大歌单已通过 API 删除。PC 管理页已确认可加载、列表可见。
 - 环境副作用：为加载 Hub 新模块重载音乐插件后曾出现 QQ 在线源超时（重载前与网易云正常）；用户完整退出并重开 DSH 后恢复。恢复后复核 QQ 在线歌单接口 200（5 个歌单），新大歌单接口与管理页均 200。该超时不是大歌单接口错误。
 
+### 0.12.0-poc16：跨平台同曲合并 + 备用源回退
+
+- 对用户 371 首「大歌单白日曲」应用 `POST /big-playlist/dedupe`：合并 92 对后为 279 首，92 首有 `alternates` 备用源。合并前备份：`C:\Users\BreezeShaw\.dsh\music\big-playlists.before-dedupe-20261221.json`。
+- 规则单测验证：同名同歌手同专辑时长差1秒会合并；标题带 `(Live)`、时长差9秒、歌手/专辑都不同、同平台均不合并；已知别名 `林友树`↔`林ゆうき` 可合并；专辑一致且时长差1秒但歌手不同可合并。
+- 模拟器（versionCode 31）安装 POC16：大歌单显示 279 首；临时“备用源回退测试”大歌单显示 1 首《チームの地力》及“已合并另一平台备用源”。
+- 该临时记录主源是无效 QQ，备用源是网易云 `netease:29812407`。点播放大歌单后提示 1 首可播放（手机在线 1），MediaSession `queue size=1`、`PLAYING`，metadata 为「チームの地力 / 林ゆうき」（备用源），确认主源失败后自动用了备用源。截图 `D:\AndroidDev\bigplaylist-dedup.png`。
+- 临时测试大歌单已删除。为应用新 Hub 代码重载了音乐插件，QQ 在线源再次超时（网易云正常）；需再次完整重启 DSH 恢复。
+
 ### 0.12.0-poc8：Media3 播放错误自动跳过（仅构建，待验证）
 
 - `playOnlineQueueFrom`/`playMixedQueuePoc` 设置 `autoSkipBudget`；`Player.Listener.onPlayerError` 在还有下一项时 `seekToNextMediaItem()`，并用 `onlineImportMessage` 提示。

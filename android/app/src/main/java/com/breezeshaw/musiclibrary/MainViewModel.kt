@@ -292,6 +292,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private suspend fun resolveBigPlaylistSong(song: BigPlaylistSong): PlaybackItem? {
+        for (candidate in listOf(song.toOnlineSong()) + song.alternates) {
+            val item = resolveMobileItem(candidate)
+            if (item != null) return item
+        }
+        return null
+    }
+
     /**
      * POC: build a real Media3 queue from up to 12 successive tracks of the
      * currently opened online playlist. Only full streams are queued; previews,
@@ -772,6 +780,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         bigPlaylistDetail = if (state.bigPlaylistDetail?.id == playlistId) change.playlist else state.bigPlaylistDetail,
                         bigPlaylistMessage = if (change.added > 0) {
                             "已将“${song.title}”加入大歌单“${target?.name ?: change.playlist.name}”。"
+                        } else if (change.merged > 0) {
+                            "已将“${song.title}”合并为同一首歌的另一平台备用音源。"
                         } else {
                             "“${song.title}”已经在大歌单“${target?.name ?: change.playlist.name}”中。"
                         },
@@ -841,7 +851,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             it.copy(bigPlaylistMessage = "正在解析大歌单“${detail.name}”：$index/${candidates.size}…")
                         }
                     }
-                    val item = withContext(Dispatchers.IO) { resolveMobileItem(candidate.toOnlineSong()) }
+                    val item = withContext(Dispatchers.IO) { resolveBigPlaylistSong(candidate) }
                     if (item == null) skipped++ else items += item
                 }
                 if (items.isEmpty()) throw IllegalStateException("这些歌曲都没有当前可用的完整播放地址")

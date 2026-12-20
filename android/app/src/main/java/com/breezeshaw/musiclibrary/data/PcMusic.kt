@@ -79,6 +79,7 @@ data class BigPlaylistSong(
     val durationMs: Long,
     val coverUrl: String,
     val externalUrl: String,
+    val alternates: List<OnlineSong> = emptyList(),
 ) {
     fun toOnlineSong(): OnlineSong = OnlineSong(
         provider = provider,
@@ -104,6 +105,7 @@ data class BigPlaylistChange(
     val added: Int = 0,
     val duplicates: Int = 0,
     val removed: Int = 0,
+    val merged: Int = 0,
 )
 
 data class OnlinePlaylistSummary(
@@ -570,6 +572,26 @@ object PcSync {
         durationMs = row.optLong("durationMs"),
         coverUrl = row.optString("coverUrl"),
         externalUrl = row.optString("externalUrl"),
+        alternates = row.optJSONArray("alternates")?.let { rows ->
+            val list = ArrayList<OnlineSong>()
+            for (index in 0 until rows.length()) {
+                val alt = rows.optJSONObject(index) ?: continue
+                val provider = alt.optString("provider")
+                val id = alt.optString("id")
+                if (provider.isBlank() || id.isBlank()) continue
+                list += OnlineSong(
+                    provider = provider,
+                    id = id,
+                    title = alt.optString("title").ifBlank { "未命名歌曲" },
+                    artist = alt.optString("artist").ifBlank { "未知歌手" },
+                    album = alt.optString("album"),
+                    durationMs = alt.optLong("durationMs"),
+                    coverUrl = alt.optString("coverUrl"),
+                    externalUrl = alt.optString("externalUrl"),
+                )
+            }
+            list
+        } ?: emptyList(),
     )
 
     private fun bigPlaylist(row: JSONObject): BigPlaylist {
@@ -634,6 +656,7 @@ object PcSync {
             playlist = bigPlaylist(json.optJSONObject("playlist") ?: JSONObject()),
             added = json.optInt("added"),
             duplicates = json.optInt("duplicates"),
+            merged = json.optInt("merged"),
         )
     }
 

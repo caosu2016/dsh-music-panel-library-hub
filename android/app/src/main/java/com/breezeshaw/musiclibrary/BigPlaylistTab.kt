@@ -192,6 +192,13 @@ private fun BigPlaylistDetailView(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            if (song.alternates.isNotEmpty()) {
+                                Text(
+                                    "已合并另一平台备用源",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                         }
                         TextButton(onClick = { onPlay(song.key) }, enabled = !state.bigPlaylistBusy) { Text("播放") }
                         TextButton(onClick = { onRemoveSong(song) }, enabled = !state.bigPlaylistBusy) { Text("移除") }
