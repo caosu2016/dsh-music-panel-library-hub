@@ -26,6 +26,8 @@ import com.breezeshaw.musiclibrary.data.AppUpdateInfo
 import com.breezeshaw.musiclibrary.data.NeteaseClient
 import com.breezeshaw.musiclibrary.data.NeteaseAuthClient
 import com.breezeshaw.musiclibrary.data.NeteaseSessionStore
+import com.breezeshaw.musiclibrary.data.QqMusicClient
+import com.breezeshaw.musiclibrary.data.QqStream
 import com.breezeshaw.musiclibrary.data.normalizePcServer
 import com.breezeshaw.musiclibrary.data.Track
 import kotlinx.coroutines.Dispatchers
@@ -223,6 +225,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 active.play()
             } catch (error: Exception) {
                 _uiState.update { it.copy(onlineError = "手机直连网易云失败：${error.message ?: "未知错误"}") }
+            }
+        }
+    }
+
+    /** POC: resolve a QQ Music anonymous full-track vkey in-app and use ExoPlayer. */
+    fun playQqDirect(song: OnlineSong) {
+        if (song.provider != "qq") return
+        viewModelScope.launch {
+            _uiState.update { it.copy(onlineError = null) }
+            try {
+                val mid = QqMusicClient.songMidFromExternalUrl(song.externalUrl)
+                    ?: throw IllegalStateException("QQ 歌曲链接中没有 songmid")
+                val stream = withContext(Dispatchers.IO) { QqMusicClient.resolveSong(mid) }
+                val item = PlaybackItem("qq:${song.id}", song.title, song.artist, stream.url)
+                _uiState.update { it.copy(nowPlaying = item, isPlaying = false, error = null) }
+                val active = playbackController() ?: return@launch
+                active.setMediaItem(mediaItem(item))
+                active.prepare()
+                active.play()
+            } catch (error: Exception) {
+                _uiState.update { it.copy(onlineError = "手机直连 QQ 音乐失败：${error.message ?: "未知错误"}") }
             }
         }
     }

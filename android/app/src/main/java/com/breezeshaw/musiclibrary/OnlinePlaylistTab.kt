@@ -68,6 +68,7 @@ internal fun OnlinePlaylistTab(
     onImport: () -> Unit,
     onPlayPc: (PcTrack) -> Unit,
     onPlayNetease: (OnlineSong) -> Unit,
+    onPlayQq: (OnlineSong) -> Unit,
     onStartNeteaseLogin: () -> Unit,
     onCancelNeteaseLogin: () -> Unit,
 ) {
@@ -75,7 +76,7 @@ internal fun OnlinePlaylistTab(
     if (detail != null) {
         OnlinePlaylistDetailView(
             detail, state.pcTracks, state.onlineError, state.onlineImporting, state.onlineImportMessage,
-            onClosePlaylist, onImport, onPlayPc, onPlayNetease,
+            onClosePlaylist, onImport, onPlayPc, onPlayNetease, onPlayQq,
         )
         return
     }
@@ -187,6 +188,7 @@ private fun OnlinePlaylistDetailView(
     onImport: () -> Unit,
     onPlayPc: (PcTrack) -> Unit,
     onPlayNetease: (OnlineSong) -> Unit,
+    onPlayQq: (OnlineSong) -> Unit,
 ) {
     val context = LocalContext.current
     val matches = remember(detail.songs, pcTracks) { detail.songs.map { matchPcTrack(it, pcTracks) } }
@@ -206,7 +208,7 @@ private fun OnlinePlaylistDetailView(
             }
         }
         Text(
-            "“主库播放”可直接播放已收录到 PC 的版本；网易云歌曲可试用“手机直连”（试验）；QQ 音乐和其余歌曲仍打开原页面。",
+            "“主库播放”可直接播放已收录到 PC 的版本；网易云/QQ 歌曲可试用“手机直连”（试验），无完整播放权限的歌曲会提示失败，仍可打开原页面。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(vertical = 6.dp),
@@ -260,6 +262,8 @@ private fun OnlinePlaylistDetailView(
                             TextButton(onClick = { onPlayPc(local) }) { Text("主库播放") }
                         } else if (song.provider == "netease") {
                             TextButton(onClick = { onPlayNetease(song) }) { Text("手机直连（试验）") }
+                        } else if (song.provider == "qq") {
+                            TextButton(onClick = { onPlayQq(song) }) { Text("手机直连（试验）") }
                         } else {
                             TextButton(
                                 onClick = {

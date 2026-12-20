@@ -102,6 +102,7 @@ class MainActivity : ComponentActivity() {
                     onPlay = viewModel::play,
                     onPlayPc = viewModel::playPc,
                     onPlayNetease = viewModel::playNeteaseDirect,
+                    onPlayQq = viewModel::playQqDirect,
                     onStartNeteaseLogin = viewModel::startNeteaseLogin,
                     onCancelNeteaseLogin = viewModel::cancelNeteaseLogin,
                     onConnectPc = viewModel::connectPc,
@@ -146,6 +147,7 @@ private fun LibraryScreen(
     onPlay: (Track) -> Unit,
     onPlayPc: (PcTrack) -> Unit,
     onPlayNetease: (com.breezeshaw.musiclibrary.data.OnlineSong) -> Unit,
+    onPlayQq: (com.breezeshaw.musiclibrary.data.OnlineSong) -> Unit,
     onStartNeteaseLogin: () -> Unit,
     onCancelNeteaseLogin: () -> Unit,
     onConnectPc: (String, String, String) -> Unit,
@@ -242,6 +244,7 @@ private fun LibraryScreen(
                     onImport = onImportOnlinePlaylist,
                     onPlayPc = onPlayPc,
                     onPlayNetease = onPlayNetease,
+                    onPlayQq = onPlayQq,
                     onStartNeteaseLogin = onStartNeteaseLogin,
                     onCancelNeteaseLogin = onCancelNeteaseLogin,
                 )

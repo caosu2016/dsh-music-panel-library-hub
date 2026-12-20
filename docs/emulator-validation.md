@@ -68,3 +68,10 @@
 - 实测已安装 0.12.0-poc2（versionCode 17），进入「在线歌单」点击「网易云登录」，界面显示 250dp 二维码和“请打开网易云音乐 App，扫描二维码登录”。二维码由 APK 本地 ZXing 按 `https://music.163.com/login?codekey=<unikey>` 生成；`unikey` 来自 `https://music.163.com/api/login/qrcode/unikey?type=3`。
 - 截图：`D:\AndroidDev\netease-login.png`。点击“取消”后面板消失、恢复登录按钮，logcat 无异常。
 - 新增 Android Keystore AES-GCM 的 `NeteaseSessionStore` 和登录轮询状态机；扫码 success、Cookie 收到后的播放权与会员曲未在本次自动验证（需要真实网易云账号扫描）。
+
+### 0.12.0-poc3：QQ 音乐匿名直连
+
+- Android `QqMusicClient` 从 `OnlineSong.externalUrl` 取 `songmid`，直接 POST `https://u.y.qq.com/cgi-bin/musicu.fcg` 的 `vkey.GetVkeyServer/CgiGetVkey`，把 `sip + purl` 传给原 ExoPlayer。
+- 对 127 首 QQ 缺本的匿名探测中，只有 `It’s Going Down Now`（songmid `000XFMJL3VYXrh`）返回完整 `purl`；请求其 CDN 的 Range 0-1023 返回 206、audio/mp4、1024 bytes。其余无法取得完整地址的曲目只提示失败，不把它当作成功。
+- 模拟器（versionCode 18）：从「在线歌单 → QQ 音乐 日曲 → It’s Going Down Now → 手机直连（试验）」点击后，`dumpsys media_session` 的包名为 `com.breezeshaw.musiclibrary`，状态 `PLAYING`，位置 5.908s → 23.931s 前进；logcat 无 ExoPlaybackException/FATAL。截图 `D:\AndroidDev\qq-poc.png`。
+- 未验证：QQ 扫码登录与会员曲、统一队列、大歌单、后台/锁屏切歌。

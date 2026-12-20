@@ -81,6 +81,17 @@ SHA-256：`717F3AA8C1D310528FDE715E0E80D9F58057DB5563B37DB4FA8057C605F2675C`
 - 收到登录成功回调后会把网易云返回的 Cookie 用 Android Keystore AES-GCM 加密保存在应用私有存储；之后 `NeteaseClient` 请求取流会携带该 Cookie。
 - **尚未完成真实扫码及登录后会员曲权限验证**；当前匿名免费曲直连仍可用。QQ 音乐仍未接入。
 
+### 0.12.0-poc3：QQ 音乐手机直连
+
+APK：[dist/shiyinku-0.12.0-poc3.apk](dist/shiyinku-0.12.0-poc3.apk)  
+SHA-256：`4F50A580E05663E1D22B2035D546362DE1E9328E0B7F203087959C2D0FC13587`
+
+- 在线歌单页中，缺失本地曲的 QQ 音乐歌曲也出现「手机直连（试验）」。
+- Android 直接向 QQ 公开 `vkey.GetVkeyServer` 接口请求 `purl`，把 `sip + purl` 交给同一 ExoPlayer；未登录匿名请求没有返回完整地址时会提示失败，仍可点 QQ 原页。
+- 对「日曲」127 首缺歌做了匿名 vkey 探测，只有 `It’s Going Down Now` 一首返回完整播放地址（m4a）；其余没有把空 `purl` 当作成功。
+- 模拟器实测点击后 `dumpsys media_session` 为 `PLAYING`，位置约 5.9s → 23.9s 推进，包名仍为 `com.breezeshaw.musiclibrary`，无播放异常。截图 `D:\AndroidDev\qq-poc.png`。
+- **仍未完成**：QQ 手机扫码登录、登录后权限/会员曲、统一播放队列、大歌单、后台切歌。此构建是技术验证，不是完整可用版本，未推送更新通道。
+
 ## 验证状态（2026-12-19）
 
 已在 Android 16 x86_64 模拟器和本机真实 DSH/Navidrome 环境验证：
