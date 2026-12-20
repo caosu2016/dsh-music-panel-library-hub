@@ -28,7 +28,55 @@ export function bigSongKey(provider, id) {
   return `${provider}:${id}`
 }
 
-export function normalizeBigSong(raw) {
+function normalizedText(value) {
+  return String(value ?? '').normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '')
+}
+
+const ARTIST_ALIASES = new Map([
+  ['林友树', '林ゆうき'],
+])
+
+function artistTokens(value) {
+  return String(value ?? '')
+    .split(/[/,&;、]+/)
+    .map(normalizedText)
+    .filter((token) => token.length >= 2)
+    .map((token) => ARTIST_ALIASES.get(token) || token)
+}
+
+function artistsCompatible(a, b) {
+  const left = artistTokens(a)
+  const right = artistTokens(b)
+  return left.some((x) => right.some((y) => x === y || x.includes(y) || y.includes(x)))
+}
+
+function albumsCompatible(a, b) {
+  const left = normalizedText(a)
+  const right = normalizedText(b)
+  return left !== '' && right !== '' && left === right
+}
+
+/**
+ * Conservative cross-provider duplicate check. It does NOT strip "Live",
+ * "Remix", "伴奏" etc. from titles, so those versions do not match a plain
+ * studio title. It never merges within the same provider.
+ */
+export function sameRecordingAcrossProviders(a, b) {
+  if (!a || !b || a.provider === b.provider) return false
+  const leftTitle = normalizedText(a.title)
+  if (!leftTitle || leftTitle !== normalizedText(b.title)) return false
+  const da = Number(a.durationMs) || 0
+  const db = Number(b.durationMs) || 0
+  if (da <= 0 || db <= 0) return false
+  const delta = Math.abs(da - db)
+  if (delta > 5000) return false
+  const artist = artistsCompatible(a.artist, b.artist)
+  const album = albumsCompatible(a.album, b.album)
+  if (artist && (delta <= 3000 || album)) return true
+  return album && delta <= 2000
+}
+
+function songCore(raw) {
   if (raw === null || typeof raw !== 'object') return null
   const provider = String(raw.provider || '').toLowerCase()
   const id = text(raw.id, 160)
@@ -45,6 +93,30 @@ export function normalizeBigSong(raw) {
     coverUrl: text(raw.coverUrl, 500),
     externalUrl: text(raw.externalUrl, 500),
     addedAt: Number.isFinite(raw.addedAt) && raw.addedAt > 0 ? Math.trunc(raw.addedAt) : 0,
+  }
+}
+
+export function normalizeBigSong(raw) {
+  const song = songCore(raw)
+  if (!song) return null
+  const seen = new Set([song.key])
+  song.alternates = []
+  for (const cell of Array.isArray(raw.alternates) ? raw.alternates : []) {
+    const alternate = songCore(cell)
+    if (!alternate || seen.has(alternate.key)) continue
+    seen.add(alternate.key)
+    song.alternates.push(alternate)
+  }
+  return song
+}
+
+function addAlternates(target, source) {
+  const seen = new Set([target.key, ...target.alternates.map((song) => song.key)])
+  for (const candidate of [source, ...(source.alternates || [])]) {
+    if (seen.has(candidate.key)) continue
+    const { alternates: _nested, ...bare } = candidate
+    target.alternates.push(bare)
+    seen.add(candidate.key)
   }
 }
 
@@ -98,7 +170,13 @@ export function createBigPlaylists({ dir, now = Date.now }) {
   }
 
   function copy(row) {
-    return { ...row, songs: row.songs.map((song) => ({ ...song })) }
+    return {
+      ...row,
+      songs: row.songs.map((song) => ({
+        ...song,
+        alternates: (song.alternates || []).map((alternate) => ({ ...alternate })),
+      })),
+    }
   }
 
   function find(rows, id) {
@@ -153,22 +231,63 @@ export function createBigPlaylists({ dir, now = Date.now }) {
     const rows = await load()
     const row = find(rows, id)
     if (!row) return null
-    const existing = new Set(row.songs.map((song) => song.key))
+    const existing = new Set()
+    for (const song of row.songs) {
+      existing.add(song.key)
+      for (const alternate of song.alternates || []) existing.add(alternate.key)
+    }
     let duplicates = 0
     let added = 0
     let truncated = 0
+    let merged = 0
     for (const raw of Array.isArray(incoming) ? incoming : []) {
       const song = normalizeBigSong(raw)
       if (!song) continue
       if (existing.has(song.key)) { duplicates += 1; continue }
+      const target = row.songs.find((candidate) => sameRecordingAcrossProviders(candidate, song))
+      if (target) {
+        const before = target.alternates.length
+        addAlternates(target, song)
+        if (target.alternates.length > before) merged += 1
+        existing.add(song.key)
+        for (const alternate of song.alternates) existing.add(alternate.key)
+        duplicates += 1
+        continue
+      }
       if (row.songs.length >= MAX_SONGS) { truncated += 1; continue }
       existing.add(song.key)
+      for (const alternate of song.alternates) existing.add(alternate.key)
       row.songs.push({ ...song, addedAt: song.addedAt || now() })
       added += 1
     }
     row.updatedAt = now()
     await save()
-    return { playlist: copy(row), added, duplicates, truncated }
+    return { playlist: copy(row), added, duplicates, merged, truncated }
+  }
+
+  /**
+   * Collapse a previously merged playlist using the same conservative rule.
+   * The first row stays canonical and the other provider becomes an alternate.
+   */
+  async function dedupeCrossProvider(id) {
+    const rows = await load()
+    const row = find(rows, id)
+    if (!row) return null
+    const kept = []
+    let merged = 0
+    for (const song of row.songs) {
+      const target = kept.find((candidate) => sameRecordingAcrossProviders(candidate, song))
+      if (target) {
+        addAlternates(target, song)
+        merged += 1
+      } else {
+        kept.push({ ...song, alternates: (song.alternates || []).slice() })
+      }
+    }
+    row.songs = kept
+    row.updatedAt = now()
+    await save()
+    return { playlist: copy(row), merged }
   }
 
   async function removeSongs(id, keys) {
@@ -184,5 +303,5 @@ export function createBigPlaylists({ dir, now = Date.now }) {
     return { playlist: copy(row), removed }
   }
 
-  return { list, get, create, rename, remove, addSongs, removeSongs }
+  return { list, get, create, rename, remove, addSongs, removeSongs, dedupeCrossProvider }
 }

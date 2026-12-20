@@ -580,6 +580,12 @@ export function createLibraryHub(options) {
         if (!result) return sendJson(response, 404, { ok: false, error: '没有这个大歌单' })
         return sendJson(response, 200, { ok: true, ...result })
       }
+      if (request.method === 'POST' && url.pathname === '/big-playlist/dedupe') {
+        const body = await readHubJson(request)
+        const result = await bigPlaylists.dedupeCrossProvider(String(body.id || ''))
+        if (!result) return sendJson(response, 404, { ok: false, error: '没有这个大歌单' })
+        return sendJson(response, 200, { ok: true, ...result })
+      }
       if (request.method === 'PATCH' && url.pathname === '/big-playlist') {
         const body = await readHubJson(request)
         const playlist = await bigPlaylists.rename(String(body.id || ''), body.name)

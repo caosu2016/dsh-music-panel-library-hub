@@ -101,7 +101,8 @@ async function openBig(id){
     const j=await api('/big-playlist?id='+encodeURIComponent(id)); selectedPlaylist=j.playlist
     const d=document.getElementById('detail')
     const songs=j.playlist.songs
-    d.innerHTML=`<h3>${esc(j.playlist.name)} · ${songs.length} 首</h3>` + (songs.length ? `<div class="songs">${songs.map((s,i)=>`<div class="song"><span class="name">${i+1}. ${esc(s.title)} <small>${esc(s.artist)} · ${s.provider==='qq'?'QQ 音乐':'网易云音乐'}</small></span><button class="red" onclick="removeSong('${esc(s.key)}')">移除</button></div>`).join('')}</div>` : '<p class="muted">大歌单还是空的。</p>')
+    const mergedCount=songs.filter(s=>Array.isArray(s.alternates)&&s.alternates.length).length
+    d.innerHTML=`<div class="row"><h3 style="flex:1">${esc(j.playlist.name)} · ${songs.length} 首</h3><button class="light" onclick="dedupeBig()">跨平台同名去重（保守）</button></div><p class="muted">已合并另一平台备用源的歌曲：${mergedCount} 首。只合并标题一致、时长接近且歌手或专辑一致的记录。</p>` + (songs.length ? `<div class="songs">${songs.map((s,i)=>`<div class="song"><span class="name">${i+1}. ${esc(s.title)} <small>${esc(s.artist)} · ${s.provider==='qq'?'QQ 音乐':'网易云音乐'}${Array.isArray(s.alternates)&&s.alternates.length?' · 已合并另一平台备用源':''}</small></span><button class="red" onclick="removeSong('${esc(s.key)}')">移除</button></div>`).join('')}</div>` : '<p class="muted">大歌单还是空的。</p>')
   }catch(e){log('打开大歌单失败：'+e.message,true)}
 }
 async function removeSong(key){
@@ -120,6 +121,12 @@ async function mergeInto(){
   if(!id){log('先选择大歌单',true);return} if(!sources.length){log('请勾选至少一个来源歌单',true);return}
   try{log('正在合并，可能正在读取整张歌单…'); const j=await api('/big-playlist/merge','POST',{id,sources}); log(`合并完成：新增 ${j.added} 首，重复 ${j.duplicates} 首`); await loadPlaylists(); await openBig(id)}
   catch(e){log('合并失败：'+e.message,true)}
+}
+async function dedupeBig(){
+  if(!selectedPlaylist)return
+  if(!confirm('把当前大歌单里保守判定为同一首歌的 QQ/网易云条目合并成一首，并保留另一平台作为备用音源？不会删除原始在线歌单。'))return
+  try{log('正在检查跨平台重复…');const j=await api('/big-playlist/dedupe','POST',{id:selectedPlaylist.id});log(`跨平台去重完成：合并 ${j.merged} 首，现有 ${j.playlist.songs.length} 首`);await loadPlaylists();await openBig(selectedPlaylist.id)}
+  catch(e){log('跨平台去重失败：'+e.message,true)}
 }
 async function renameBig(id){
   const name=prompt('新的大歌单名称'); if(name===null)return
