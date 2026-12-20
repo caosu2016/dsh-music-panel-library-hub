@@ -7,8 +7,9 @@
 ### 在 PC 端新建 / 合并
 
 1. 确认 PC 上的 DSH 和独乐库 Hub 正在运行（端口 4534）。
-2. 双击 `C:\Users\BreezeShaw\Documents\dsh-music-library\pc\open-big-playlist-admin.cmd`。
-   它会从 `D:\AndroidDev\music-hub\upload-token.txt` 读取本机连接令牌，并在浏览器打开本地大歌单管理页。
+2. 在 DSH 音乐面板**顶栏点「大歌单管理」**（设置页侧栏也有同名入口）。
+   它会通过仅限本机的入口自动带入连接令牌并打开浏览器管理页，不需要手动处理令牌。
+   旧的 `C:\Users\BreezeShaw\Documents\dsh-music-library\pc\open-big-playlist-admin.cmd` 仍可作为备用入口。
 3. 在「新建大歌单」填名称：
    - 要一次合并多个来源，勾选 QQ / 网易云的来源歌单，点「新建并导入勾选的来源」；
    - 只要空歌单，点「新建空歌单」。
