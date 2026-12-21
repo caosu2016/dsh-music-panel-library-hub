@@ -1,6 +1,7 @@
 package com.breezeshaw.musiclibrary.data
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -12,6 +13,8 @@ data class PendingDownloadJob(
     val playlist: BigPlaylist,
     val allowMetered: Boolean,
     val createdAt: Long,
+    /** Null means the whole playlist; a set restricts the job to those song rows. */
+    val targetSongKeys: Set<String>? = null,
 )
 
 object BigPlaylistDownloadJobStore {
@@ -32,11 +35,20 @@ object BigPlaylistDownloadJobStore {
             val playlistRow = root.optJSONObject("playlist") ?: throw IOException("下载任务缺少歌单")
             val playlist = BigPlaylistOfflineStore.decodePlaylist(playlistRow)
             if (workId.isBlank() || playlist.id.isBlank()) throw IOException("下载任务无权识别")
+            val targetKeys = root.optJSONArray("targetSongKeys")?.let { rows ->
+                buildSet {
+                    for (index in 0 until rows.length()) {
+                        val key = rows.optString(index)
+                        if (key.isNotBlank()) add(key)
+                    }
+                }.takeIf { it.isNotEmpty() }
+            }
             PendingDownloadJob(
                 workId = workId,
                 playlist = playlist,
                 allowMetered = root.optBoolean("allowMetered"),
                 createdAt = root.optLong("createdAt"),
+                targetSongKeys = targetKeys,
             )
         }.getOrNull()
     }
@@ -50,6 +62,11 @@ object BigPlaylistDownloadJobStore {
             .put("allowMetered", job.allowMetered)
             .put("createdAt", job.createdAt)
             .put("playlist", BigPlaylistOfflineStore.encodePlaylist(job.playlist))
+        if (job.targetSongKeys != null) {
+            val keys = JSONArray()
+            for (key in job.targetSongKeys) keys.put(key)
+            root.put("targetSongKeys", keys)
+        }
         val temporary = File(file.parentFile, "${file.name}.tmp")
         try {
             FileOutputStream(temporary).use { output ->

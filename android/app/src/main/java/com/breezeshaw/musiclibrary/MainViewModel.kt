@@ -1303,7 +1303,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         waiting: Boolean = true,
     ): BigPlaylistDownloadProgress {
         val playlist = job.playlist
-        val keys = playlist.songs.mapTo(HashSet()) { it.key }
+        val targets = job.targetSongKeys
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { keys -> playlist.songs.filter { it.key in keys } }
+            ?: playlist.songs
+        val keys = targets.mapTo(HashSet()) { it.key }
         val usable = offline.firstOrNull { it.playlist.id == playlist.id }?.audio.orEmpty()
             .filterKeys { it in keys }
             .values
@@ -1311,7 +1315,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             playlistId = playlist.id,
             playlistName = playlist.name,
             processed = 0,
-            total = playlist.songs.size,
+            total = targets.size,
             available = usable.size,
             bytes = usable.sumOf { it.bytes },
             waitingForNetwork = waiting,
@@ -1400,7 +1404,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * asks for explicit consent before passing allowMetered=true. A job held
      * for Wi-Fi stays in the queue and becomes visible to the user immediately.
      */
-    fun downloadBigPlaylistOffline(allowMetered: Boolean = false) {
+    fun downloadBigPlaylistOffline(allowMetered: Boolean = false, targetSongKeys: Set<String>? = null) {
         val stateBefore = _uiState.value
         val detail = stateBefore.bigPlaylistDetail ?: return
         if (detail.songs.isEmpty()) return
@@ -1411,8 +1415,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
+        val targets = targetSongKeys
+            ?.let { keys -> detail.songs.filter { it.key in keys }.mapTo(LinkedHashSet()) { it.key } }
+            ?.takeIf { it.isNotEmpty() }
+        if (targetSongKeys != null && targets == null) return
         val request = BigPlaylistDownloadWorker.buildRequest(allowMetered)
-        val job = PendingDownloadJob(request.id.toString(), detail, allowMetered, System.currentTimeMillis())
+        val job = PendingDownloadJob(request.id.toString(), detail, allowMetered, System.currentTimeMillis(), targets)
         pendingDownloadJob = job
         bigPlaylistScans.remove(detail.id)
         _uiState.update {
@@ -1438,6 +1446,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         bigPlaylistDownloadProgress = null,
                         bigPlaylistError = "无法启动离线下载：${error.message ?: "未知错误"}",
                     )
+                }
+            }
+        }
+    }
+
+    /**
+     * Save only the big playlist directory/order locally. No audio is fetched
+     * and no permission or network is needed, so this finishes immediately
+     * even for a 279-song playlist. Existing offline audio for rows still in
+     * the playlist is kept; missing songs can be downloaded one by one later.
+     */
+    fun saveBigPlaylistIndexOnly() {
+        val state = _uiState.value
+        val detail = state.bigPlaylistDetail ?: return
+        if (state.bigPlaylistBusy || pendingDownloadJob != null || state.bigPlaylistDownloadProgress != null) return
+        viewModelScope.launch {
+            try {
+                val existing = state.offlineBigPlaylists.firstOrNull { it.playlist.id == detail.id }
+                val keys = detail.songs.mapTo(HashSet()) { it.key }
+                val keptAudio = existing?.audio.orEmpty()
+                    .filterKeys { it in keys }
+                    .filterValues { BigPlaylistOfflineStore.isUriUsable(app, it.uri) }
+                val samePlaylist = existing?.playlist == detail
+                val keptFailures = if (samePlaylist) {
+                    existing?.failures.orEmpty().filterKeys { it in keys && it !in keptAudio.keys }
+                } else {
+                    emptyMap()
+                }
+                val updated = OfflineBigPlaylist(
+                    playlist = detail,
+                    audio = keptAudio,
+                    failures = keptFailures,
+                    savedAt = System.currentTimeMillis(),
+                )
+                val saved = withContext(Dispatchers.IO) {
+                    BigPlaylistOfflineStore.save(app, updated).also { BigPlaylistOfflineStore.cleanup(app, it) }
+                }
+                publishOfflinePackage(saved)
+                bigPlaylistScans.remove(detail.id)
+                _uiState.update {
+                    it.copy(
+                        bigPlaylistError = null,
+                        bigPlaylistMessage = "歌单已保存到手机（不含音频）：共 ${detail.songs.size} 首，已有离线音频 ${keptAudio.size} 首。" +
+                            "之后可在每首歌右边点「下载」，或点“下载缺失歌曲”慢慢补齐。",
+                    )
+                }
+            } catch (error: Exception) {
+                _uiState.update {
+                    it.copy(bigPlaylistError = "保存歌单目录失败：${error.message ?: "未知错误"}")
                 }
             }
         }

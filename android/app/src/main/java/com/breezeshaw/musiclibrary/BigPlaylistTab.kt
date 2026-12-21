@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -61,6 +62,8 @@ internal fun BigPlaylistTab(
     onRemoveSong: (BigPlaylistSong) -> Unit,
     onPlay: (String?) -> Unit,
     onDownload: (Boolean) -> Unit,
+    onDownloadSong: (BigPlaylistSong, Boolean) -> Unit,
+    onSavePlaylistOnly: () -> Unit,
     onCancelDownload: () -> Unit,
     onRescan: () -> Unit,
     onDeleteOffline: () -> Unit,
@@ -74,6 +77,8 @@ internal fun BigPlaylistTab(
             onRemoveSong = onRemoveSong,
             onPlay = onPlay,
             onDownload = onDownload,
+            onDownloadSong = onDownloadSong,
+            onSavePlaylistOnly = onSavePlaylistOnly,
             onCancelDownload = onCancelDownload,
             onRescan = onRescan,
             onDeleteOffline = onDeleteOffline,
@@ -170,7 +175,8 @@ private fun BigPlaylistRow(
             saved.playlist.name == playlist.name
         when {
             sameVersion && saved.isComplete -> "已离线保存 · ${playlist.songCount} 首"
-            sameVersion -> "离线可用 ${saved.offlineSongCount}/${playlist.songCount} 首"
+            sameVersion && saved.offlineSongCount == 0 -> "歌单已保存 · 音频稍后下载"
+            sameVersion -> "歌单已保存 · 离线音频 ${saved.offlineSongCount}/${playlist.songCount} 首"
             else -> "有更新 · 旧离线包 ${saved.audio.size} 首"
         }
     }
@@ -209,6 +215,8 @@ private fun BigPlaylistDetailView(
     onRemoveSong: (BigPlaylistSong) -> Unit,
     onPlay: (String?) -> Unit,
     onDownload: (Boolean) -> Unit,
+    onDownloadSong: (BigPlaylistSong, Boolean) -> Unit,
+    onSavePlaylistOnly: () -> Unit,
     onCancelDownload: () -> Unit,
     onRescan: () -> Unit,
     onDeleteOffline: () -> Unit,
@@ -227,7 +235,7 @@ private fun BigPlaylistDetailView(
     val downloadLabel = when {
         progress != null -> "下载中…"
         offline == null -> "下载整张歌单"
-        missing > 0 -> "继续离线下载"
+        missing > 0 -> if (offline.audio.isEmpty()) "下载缺失歌曲" else "继续离线下载"
         snapshotOutdated -> "更新离线歌单"
         else -> "已离线保存"
     }
@@ -240,6 +248,7 @@ private fun BigPlaylistDetailView(
     var filter by rememberSaveable(detail.id) { mutableIntStateOf(0) }
     var confirmDelete by remember(detail.id) { mutableStateOf(false) }
     var askAboutMetered by remember(detail.id) { mutableStateOf(false) }
+    var meteredSong by remember(detail.id) { mutableStateOf<BigPlaylistSong?>(null) }
     var bindingTarget by remember(detail.id) { mutableStateOf<BigPlaylistSong?>(null) }
 
     val filteredSongs = remember(detail.songs, offline, query, filter) {
@@ -259,14 +268,31 @@ private fun BigPlaylistDetailView(
         }
     }
 
-    fun requestDownload() {
+    fun isMeteredNetwork(): Boolean {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
-        val metered = try {
+        return try {
             connectivity?.isActiveNetworkMetered ?: false
         } catch (_: Exception) {
             false
         }
-        if (metered) askAboutMetered = true else onDownload(false)
+    }
+
+    fun requestDownload() {
+        if (isMeteredNetwork()) {
+            meteredSong = null
+            askAboutMetered = true
+        } else {
+            onDownload(false)
+        }
+    }
+
+    fun requestSongDownload(song: BigPlaylistSong) {
+        if (isMeteredNetwork()) {
+            meteredSong = song
+            askAboutMetered = true
+        } else {
+            onDownloadSong(song, false)
+        }
     }
 
     if (confirmDelete && offline != null) {
@@ -284,22 +310,34 @@ private fun BigPlaylistDetailView(
         )
     }
     if (askAboutMetered) {
+        val pendingMeteredSong = meteredSong
         AlertDialog(
-            onDismissRequest = { askAboutMetered = false },
+            onDismissRequest = {
+                askAboutMetered = false
+                meteredSong = null
+            },
             title = { Text("当前正在使用移动网络") },
             text = {
-                Text("整张歌单可能占用较多流量。选择“仅 Wi‑Fi 下载”后任务会排队，连接 Wi‑Fi 时自动开始；也可以只在本次使用移动网络。")
+                Text(
+                    if (pendingMeteredSong == null) {
+                        "整张歌单可能占用较多流量。选择“仅 Wi‑Fi 下载”后任务会排队，连接 Wi‑Fi 时自动开始；也可以只在本次使用移动网络。"
+                    } else {
+                        "《${pendingMeteredSong.title}》将通过移动网络下载。选择“仅 Wi‑Fi 下载”后任务会排队，连接 Wi‑Fi 时自动开始；也可以只在本次使用移动网络。"
+                    },
+                )
             },
             confirmButton = {
                 TextButton(onClick = {
                     askAboutMetered = false
-                    onDownload(false)
+                    meteredSong = null
+                    if (pendingMeteredSong == null) onDownload(false) else onDownloadSong(pendingMeteredSong, false)
                 }) { Text("仅 Wi‑Fi 下载") }
             },
             dismissButton = {
                 TextButton(onClick = {
                     askAboutMetered = false
-                    onDownload(true)
+                    meteredSong = null
+                    if (pendingMeteredSong == null) onDownload(true) else onDownloadSong(pendingMeteredSong, true)
                 }) { Text("本次用流量") }
             },
         )
@@ -334,9 +372,10 @@ private fun BigPlaylistDetailView(
                         Text(detail.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             "${detail.songs.size} 首 · " + when {
-                                offline == null -> "未离线保存"
-                                snapshotOutdated -> "离线可用 $offlineAvailable/${detail.songs.size} 首（旧版歌单）"
-                                else -> "离线可用 $offlineAvailable/${detail.songs.size} 首"
+                                offline == null -> "未保存到手机"
+                                snapshotOutdated -> "有更新 · 离线音频 $offlineAvailable/${detail.songs.size} 首"
+                                offlineAvailable == 0 -> "歌单已存 · 离线音频待下载"
+                                else -> "歌单已存 · 离线音频 $offlineAvailable/${detail.songs.size} 首"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -344,7 +383,7 @@ private fun BigPlaylistDetailView(
                     }
                 }
                 Text(
-                    "离线保存只收录能取得完整音频的歌曲；保存后离开 PC 和 Wi‑Fi 仍可播放这部分的离线文件。",
+                    "可先“只存歌单”快速保存目录（不下载歌曲）；需要离线听时再逐首下载。离线保存只收录能取得完整音频的歌曲，离开 PC 和 Wi‑Fi 后可播放已保存的文件。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -358,6 +397,21 @@ private fun BigPlaylistDetailView(
                         onClick = { requestDownload() },
                         enabled = downloadEnabled,
                     ) { Text(downloadLabel) }
+                }
+                Row(
+                    modifier = Modifier.padding(top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilledTonalButton(
+                        onClick = onSavePlaylistOnly,
+                        enabled = controlsEnabled && detail.songs.isNotEmpty(),
+                    ) { Text("只存歌单（不下载歌曲）") }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "秒存目录，之后逐首下载",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 if (progress != null) {
                     LinearProgressIndicator(
@@ -396,11 +450,11 @@ private fun BigPlaylistDetailView(
                 } else {
                     Spacer(Modifier.height(4.dp))
                     val offlineText = when {
-                        offline == null -> "尚未离线保存。点“下载整张歌单”把歌单和音频存到手机；默认只使用 Wi‑Fi，使用移动网络前会先确认。"
+                        offline == null -> "尚未保存到手机。点“只存歌单（不下载歌曲）”可立刻保存目录；点“下载整张歌单”则同时下载音频（默认只使用 Wi‑Fi，移动网络会先确认）。"
                         snapshotOutdated && missing == 0 -> "歌单内容有更新，已保存音频仍可播放；点“更新离线歌单”同步目录与顺序。"
                         missing == 0 -> "离线保存完整：$offlineAvailable/${detail.songs.size} 首，可离开 PC 和 Wi‑Fi 播放。"
-                        offlineAvailable > 0 -> "已离线保存 $offlineAvailable/${detail.songs.size} 首；还有 $missing 首未取得完整音频，可稍后继续重试。"
-                        else -> "已保存歌单目录，但还没有可离线播放的音频。请检查网络、登录状态或稍后重试。"
+                        offlineAvailable > 0 -> "已离线保存 $offlineAvailable/${detail.songs.size} 首；还有 $missing 首未取得完整音频，可逐首点「下载」或点“继续离线下载”批量重试。"
+                        else -> "歌单目录已保存到手机，尚未下载歌曲。可在每首歌右边点「下载」逐首保存，或点“下载缺失歌曲”批量补齐。"
                     }
                     Text(
                         offlineText,
@@ -499,6 +553,7 @@ private fun BigPlaylistDetailView(
                         pcTracks = state.pcTracks,
                         controlsEnabled = controlsEnabled,
                         onPlay = { onPlay(song.key) },
+                        onDownload = { requestSongDownload(song) },
                         onRemove = { onRemoveSong(song) },
                         onBind = { bindingTarget = song },
                     )
@@ -533,6 +588,7 @@ private fun BigPlaylistSongRow(
     pcTracks: List<PcTrack>,
     controlsEnabled: Boolean,
     onPlay: () -> Unit,
+    onDownload: () -> Unit,
     onRemove: () -> Unit,
     onBind: () -> Unit,
 ) {
@@ -589,6 +645,7 @@ private fun BigPlaylistSongRow(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    TextButton(onClick = onDownload, enabled = controlsEnabled) { Text(if (failure != null) "重试" else "下载") }
                     TextButton(onClick = onBind, enabled = controlsEnabled) { Text(if (binding == null) "手动绑定" else "换绑/解除") }
                 }
             } else if (binding != null) {

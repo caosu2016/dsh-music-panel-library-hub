@@ -73,6 +73,8 @@ import com.breezeshaw.musiclibrary.data.Track
 import com.breezeshaw.musiclibrary.data.stats
 import com.breezeshaw.musiclibrary.ui.theme.BreezeMusicTheme
 
+private data class BigPlaylistDownloadRequest(val allowMetered: Boolean, val songKey: String? = null)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -102,12 +104,12 @@ class MainActivity : ComponentActivity() {
                 val qqWebLoginLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.StartActivityForResult(),
                 ) { viewModel.refreshQqLogin() }
-                var pendingDownloadAllowMetered by remember { mutableStateOf<Boolean?>(null) }
+                var pendingDownloadRequest by remember { mutableStateOf<BigPlaylistDownloadRequest?>(null) }
                 val notificationPermissionLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission(),
                 ) { granted ->
-                    val pending = pendingDownloadAllowMetered
-                    pendingDownloadAllowMetered = null
+                    val pending = pendingDownloadRequest
+                    pendingDownloadRequest = null
                     if (!granted) {
                         Toast.makeText(
                             this@MainActivity,
@@ -115,16 +117,18 @@ class MainActivity : ComponentActivity() {
                             Toast.LENGTH_LONG,
                         ).show()
                     }
-                    pending?.let { viewModel.downloadBigPlaylistOffline(it) }
+                    pending?.let { request ->
+                        viewModel.downloadBigPlaylistOffline(request.allowMetered, request.songKey?.let(::setOf))
+                    }
                 }
-                val startBigPlaylistDownload: (Boolean) -> Unit = { allowMetered ->
+                val startBigPlaylistDownload: (BigPlaylistDownloadRequest) -> Unit = { request ->
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                         ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                     ) {
-                        pendingDownloadAllowMetered = allowMetered
+                        pendingDownloadRequest = request
                         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     } else {
-                        viewModel.downloadBigPlaylistOffline(allowMetered)
+                        viewModel.downloadBigPlaylistOffline(request.allowMetered, request.songKey?.let(::setOf))
                     }
                 }
                 LaunchedEffect(hasPermission) {
@@ -165,7 +169,11 @@ class MainActivity : ComponentActivity() {
                     onRemoveFromBigPlaylist = viewModel::removeSongFromBigPlaylist,
                     onAddToBigPlaylist = viewModel::addOnlineSongToBigPlaylist,
                     onPlayBigPlaylist = viewModel::playBigPlaylist,
-                    onDownloadBigPlaylist = startBigPlaylistDownload,
+                    onDownloadBigPlaylist = { allowMetered -> startBigPlaylistDownload(BigPlaylistDownloadRequest(allowMetered)) },
+                    onDownloadBigPlaylistSong = { song, allowMetered ->
+                        startBigPlaylistDownload(BigPlaylistDownloadRequest(allowMetered, song.key))
+                    },
+                    onSaveBigPlaylistOnly = viewModel::saveBigPlaylistIndexOnly,
                     onCancelBigPlaylistDownload = viewModel::cancelBigPlaylistDownload,
                     onRescanBigPlaylist = viewModel::rescanBigPlaylist,
                     onDeleteBigPlaylistOffline = viewModel::deleteBigPlaylistOffline,
@@ -230,6 +238,8 @@ private fun LibraryScreen(
     onAddToBigPlaylist: (String, com.breezeshaw.musiclibrary.data.OnlineSong) -> Unit,
     onPlayBigPlaylist: (String?) -> Unit,
     onDownloadBigPlaylist: (Boolean) -> Unit,
+    onDownloadBigPlaylistSong: (BigPlaylistSong, Boolean) -> Unit,
+    onSaveBigPlaylistOnly: () -> Unit,
     onCancelBigPlaylistDownload: () -> Unit,
     onRescanBigPlaylist: () -> Unit,
     onDeleteBigPlaylistOffline: () -> Unit,
@@ -373,6 +383,8 @@ private fun LibraryScreen(
                     onRemoveSong = onRemoveFromBigPlaylist,
                     onPlay = onPlayBigPlaylist,
                     onDownload = onDownloadBigPlaylist,
+                    onDownloadSong = onDownloadBigPlaylistSong,
+                    onSavePlaylistOnly = onSaveBigPlaylistOnly,
                     onCancelDownload = onCancelBigPlaylistDownload,
                     onRescan = onRescanBigPlaylist,
                     onDeleteOffline = onDeleteBigPlaylistOffline,

@@ -72,6 +72,13 @@ class BigPlaylistDownloadWorker(
         if (playlist.songs.isEmpty()) {
             return Result.success(workDataOf(KEY_RESULT_MESSAGE to "歌单是空的，没有需要保存的音频。"))
         }
+        val targetSongs = job.targetSongKeys
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { keys -> playlist.songs.filter { it.key in keys } }
+            ?: playlist.songs
+        if (targetSongs.isEmpty()) {
+            return Result.failure(workDataOf(KEY_RESULT_MESSAGE to "选中的歌曲已不在歌单里，请重新打开大歌单后再试。"))
+        }
         if (context.filesDir.usableSpace < MIN_FREE_BYTES) {
             return Result.failure(workDataOf(KEY_RESULT_MESSAGE to "手机剩余空间不足 200 MB，请清理后重试。"))
         }
@@ -91,11 +98,17 @@ class BigPlaylistDownloadWorker(
                 audio[key] = saved
             }
         }
+        existing?.failures?.forEach { (key, reason) ->
+            if (playlist.songs.any { it.key == key } && !audio.containsKey(key)) failures[key] = reason
+        }
+        for (song in targetSongs) failures.remove(song.key)
+        val targetKeys = targetSongs.mapTo(HashSet()) { it.key }
 
         suspend fun publish(processed: Int, currentTitle: String = "") {
-            val progress = downloadProgressData(playlist.id, playlist.name, processed, playlist.songs.size, audio, currentTitle)
+            val targetAudio = audio.filterKeys { it in targetKeys }
+            val progress = downloadProgressData(playlist.id, playlist.name, processed, targetSongs.size, targetAudio, currentTitle)
             setProgress(progress)
-            setForeground(foregroundInfo(playlist.name, processed, playlist.songs.size, currentTitle))
+            setForeground(foregroundInfo(playlist.name, processed, targetSongs.size, currentTitle))
         }
 
         suspend fun saveLatest(): OfflineBigPlaylist {
@@ -106,17 +119,18 @@ class BigPlaylistDownloadWorker(
         }
 
         try {
-            setForeground(foregroundInfo(playlist.name, 0, playlist.songs.size, "准备离线文件…"))
+            setForeground(foregroundInfo(playlist.name, 0, targetSongs.size, "准备离线文件…"))
             saveLatest()
             publish(0, "准备离线文件…")
-            for ((index, song) in playlist.songs.withIndex()) {
+            for ((index, song) in targetSongs.withIndex()) {
                 currentCoroutineContext().ensureActive()
                 if (audio.containsKey(song.key)) {
+                    failures.remove(song.key)
                     publish(index + 1, song.title)
                     continue
                 }
                 if (context.filesDir.usableSpace < RESERVED_FREE_BYTES) {
-                    for (remaining in playlist.songs.drop(index)) {
+                    for (remaining in targetSongs.drop(index)) {
                         if (!audio.containsKey(remaining.key)) {
                             failures[remaining.key] = "手机剩余空间不足，离线下载已停止。清理空间后点“继续离线下载”可只补缺失歌曲。"
                         }
@@ -147,6 +161,22 @@ class BigPlaylistDownloadWorker(
                 publish(index + 1, song.title)
             }
             saveLatest()
+            if (job.targetSongKeys != null) {
+                val ok = targetSongs.count { audio.containsKey(it.key) }
+                val message = if (targetSongs.size == 1) {
+                    val song = targetSongs.first()
+                    if (audio.containsKey(song.key)) {
+                        "《${song.title}》已保存到手机，可离线播放。"
+                    } else {
+                        "《${song.title}》未能离线：${failures[song.key] ?: "没有可用的完整音频"}。可稍后重试，或手动绑定本地/PC 音频。"
+                    }
+                } else {
+                    val names = targetSongs.filter { !audio.containsKey(it.key) }.take(3).joinToString("、") { "《${it.title}》" }
+                    "选中的 ${targetSongs.size} 首已处理：$ok 首离线成功，${targetSongs.size - ok} 首未完成。" +
+                        (if (names.isNotEmpty()) "例如 $names。" else "")
+                }
+                return Result.success(workDataOf(KEY_RESULT_MESSAGE to message))
+            }
             val phoneCount = audio.values.count { it.origin == BigPlaylistOfflineStore.ORIGIN_PHONE }
             val pcCount = audio.values.count { it.origin == BigPlaylistOfflineStore.ORIGIN_PC }
             val downloadCount = audio.size - phoneCount - pcCount
