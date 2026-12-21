@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.breezeshaw.musiclibrary.data.AudioBinding
 import com.breezeshaw.musiclibrary.data.AudioBindingSource
+import com.breezeshaw.musiclibrary.data.BigPlaylistOfflineStore
 import com.breezeshaw.musiclibrary.data.BigPlaylistSong
 import com.breezeshaw.musiclibrary.data.BigPlaylistSummary
 import com.breezeshaw.musiclibrary.data.OfflineBigPlaylist
@@ -114,8 +115,8 @@ internal fun BigPlaylistTab(
         }
         val totalDownloadedBytes = state.offlineBigPlaylists
             .flatMap { it.audio.values }
-            .filter { it.origin == com.breezeshaw.musiclibrary.data.BigPlaylistOfflineStore.ORIGIN_NETEASE ||
-                it.origin == com.breezeshaw.musiclibrary.data.BigPlaylistOfflineStore.ORIGIN_QQ }
+            .filter { it.origin == BigPlaylistOfflineStore.ORIGIN_NETEASE ||
+                it.origin == BigPlaylistOfflineStore.ORIGIN_QQ }
             .sumOf { it.bytes }
         if (totalDownloadedBytes > 0L) {
             Text(
@@ -173,10 +174,11 @@ private fun BigPlaylistRow(
         val sameVersion = saved.playlist.updatedAt == playlist.updatedAt &&
             saved.playlist.songs.size == playlist.songCount &&
             saved.playlist.name == playlist.name
+        val phoneMatches = saved.audio.values.count { it.origin == BigPlaylistOfflineStore.ORIGIN_PHONE }
         when {
-            sameVersion && saved.isComplete -> "已离线保存 · ${playlist.songCount} 首"
-            sameVersion && saved.offlineSongCount == 0 -> "歌单已保存 · 音频稍后下载"
-            sameVersion -> "歌单已保存 · 离线音频 ${saved.offlineSongCount}/${playlist.songCount} 首"
+            sameVersion && saved.isComplete -> "已离线保存 · ${playlist.songCount} 首 · 本机匹配 $phoneMatches 首"
+            sameVersion && saved.offlineSongCount == 0 -> "歌单已保存 · 本机匹配 $phoneMatches 首 · 音频稍后下载"
+            sameVersion -> "歌单已保存 · 本机匹配 $phoneMatches 首 · 离线音频 ${saved.offlineSongCount}/${playlist.songCount} 首"
             else -> "有更新 · 旧离线包 ${saved.audio.size} 首"
         }
     }
@@ -228,6 +230,9 @@ private fun BigPlaylistDetailView(
     val progress = state.bigPlaylistDownloadProgress?.takeIf { it.playlistId == detail.id }
     val otherDownload = state.bigPlaylistDownloadProgress?.takeIf { it.playlistId != detail.id }
     val offlineAvailable = detail.songs.count { song -> offline?.audio?.containsKey(song.key) == true }
+    val phoneMatched = detail.songs.count { song ->
+        offline?.audio?.get(song.key)?.origin == BigPlaylistOfflineStore.ORIGIN_PHONE
+    }
     val missing = detail.songs.size - offlineAvailable
     val snapshotOutdated = offline != null && offline.playlist != detail
     val controlsEnabled = !state.bigPlaylistBusy && state.bigPlaylistDownloadProgress == null
@@ -373,9 +378,8 @@ private fun BigPlaylistDetailView(
                         Text(
                             "${detail.songs.size} 首 · " + when {
                                 offline == null -> "未保存到手机"
-                                snapshotOutdated -> "有更新 · 离线音频 $offlineAvailable/${detail.songs.size} 首"
-                                offlineAvailable == 0 -> "歌单已存 · 离线音频待下载"
-                                else -> "歌单已存 · 离线音频 $offlineAvailable/${detail.songs.size} 首"
+                                snapshotOutdated -> "有更新 · 本机匹配 $phoneMatched 首 · 离线音频 $offlineAvailable/${detail.songs.size} 首"
+                                else -> "歌单已存 · 本机匹配 $phoneMatched 首 · 离线音频 $offlineAvailable/${detail.songs.size} 首"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -450,11 +454,11 @@ private fun BigPlaylistDetailView(
                 } else {
                     Spacer(Modifier.height(4.dp))
                     val offlineText = when {
-                        offline == null -> "尚未保存到手机。点“只存歌单（不下载歌曲）”可立刻保存目录；点“下载整张歌单”则同时下载音频（默认只使用 Wi‑Fi，移动网络会先确认）。"
+                        offline == null -> "尚未保存到手机。点“只存歌单（不下载歌曲）”可立刻保存目录，并自动匹配本机曲库（纯本地、不联网）；点“下载整张歌单”则同时下载音频。"
                         snapshotOutdated && missing == 0 -> "歌单内容有更新，已保存音频仍可播放；点“更新离线歌单”同步目录与顺序。"
-                        missing == 0 -> "离线保存完整：$offlineAvailable/${detail.songs.size} 首，可离开 PC 和 Wi‑Fi 播放。"
-                        offlineAvailable > 0 -> "已离线保存 $offlineAvailable/${detail.songs.size} 首；还有 $missing 首未取得完整音频，可逐首点「下载」或点“继续离线下载”批量重试。"
-                        else -> "歌单目录已保存到手机，尚未下载歌曲。可在每首歌右边点「下载」逐首保存，或点“下载缺失歌曲”批量补齐。"
+                        missing == 0 -> "离线保存完整：$offlineAvailable/${detail.songs.size} 首（本机匹配 $phoneMatched 首），可离开 PC 和 Wi‑Fi 播放。"
+                        offlineAvailable > 0 -> "离线音频 $offlineAvailable/${detail.songs.size} 首（本机匹配 $phoneMatched 首）；还有 $missing 首未离线，可逐首点「下载」或点“继续离线下载”批量补齐。"
+                        else -> "歌单目录已保存；本机曲库匹配 0 首，尚未下载歌曲。可在每首歌右边点「下载」逐首保存，或点“下载缺失歌曲”批量补齐。"
                     }
                     Text(
                         offlineText,

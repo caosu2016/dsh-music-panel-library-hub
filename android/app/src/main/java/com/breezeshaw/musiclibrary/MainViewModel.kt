@@ -1452,10 +1452,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Save only the big playlist directory/order locally. No audio is fetched
-     * and no permission or network is needed, so this finishes immediately
-     * even for a 279-song playlist. Existing offline audio for rows still in
-     * the playlist is kept; missing songs can be downloaded one by one later.
+     * Save only the big playlist directory/order locally, then do a purely
+     * local metadata match against the phone's already-scanned library. No
+     * network request and no audio download happens here; matching phone
+     * tracks are marked available offline and everything else can be
+     * downloaded one by one later.
      */
     fun saveBigPlaylistIndexOnly() {
         val state = _uiState.value
@@ -1463,33 +1464,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (state.bigPlaylistBusy || pendingDownloadJob != null || state.bigPlaylistDownloadProgress != null) return
         viewModelScope.launch {
             try {
-                val existing = state.offlineBigPlaylists.firstOrNull { it.playlist.id == detail.id }
-                val keys = detail.songs.mapTo(HashSet()) { it.key }
-                val keptAudio = existing?.audio.orEmpty()
-                    .filterKeys { it in keys }
-                    .filterValues { BigPlaylistOfflineStore.isUriUsable(app, it.uri) }
-                val samePlaylist = existing?.playlist == detail
-                val keptFailures = if (samePlaylist) {
-                    existing?.failures.orEmpty().filterKeys { it in keys && it !in keptAudio.keys }
-                } else {
-                    emptyMap()
-                }
-                val updated = OfflineBigPlaylist(
-                    playlist = detail,
-                    audio = keptAudio,
-                    failures = keptFailures,
-                    savedAt = System.currentTimeMillis(),
-                )
+                val localTracks = state.tracks
                 val saved = withContext(Dispatchers.IO) {
+                    val existing = state.offlineBigPlaylists.firstOrNull { it.playlist.id == detail.id }
+                    val keys = detail.songs.mapTo(HashSet()) { it.key }
+                    val audio = LinkedHashMap<String, OfflineAudio>()
+                    existing?.audio.orEmpty()
+                        .filterKeys { it in keys }
+                        .filterValues { BigPlaylistOfflineStore.isUriUsable(app, it.uri) }
+                        .forEach { (key, value) -> audio[key] = value }
+                    val bindings = BigPlaylistBindingStore.readForPlaylist(app, detail.id)
+                    for (song in detail.songs) {
+                        if (audio.containsKey(song.key)) continue
+                        val binding = bindings[song.key]
+                        if (binding != null) {
+                            // An explicit binding always overrides automatic matching.
+                            if (binding.source == AudioBindingSource.PHONE) {
+                                val boundTrack = localTracks.firstOrNull { it.mediaId.toString() == binding.mediaId }
+                                if (boundTrack != null && BigPlaylistOfflineStore.isUriUsable(app, boundTrack.uri)) {
+                                    audio[song.key] = phoneOfflineAudio(song.key, boundTrack)
+                                }
+                            }
+                            continue
+                        }
+                        for (candidate in listOf(song.toOnlineSong()) + song.alternates) {
+                            val localTrack = matchPhoneTrack(candidate, localTracks) ?: continue
+                            if (BigPlaylistOfflineStore.isUriUsable(app, localTrack.uri)) {
+                                audio[song.key] = phoneOfflineAudio(song.key, localTrack)
+                                break
+                            }
+                        }
+                    }
+                    val keptFailures = if (existing?.playlist == detail) {
+                        existing.failures.filterKeys { it in keys && !audio.containsKey(it) }
+                    } else {
+                        emptyMap()
+                    }
+                    val updated = OfflineBigPlaylist(
+                        playlist = detail,
+                        audio = audio,
+                        failures = keptFailures,
+                        savedAt = System.currentTimeMillis(),
+                    )
                     BigPlaylistOfflineStore.save(app, updated).also { BigPlaylistOfflineStore.cleanup(app, it) }
                 }
                 publishOfflinePackage(saved)
                 bigPlaylistScans.remove(detail.id)
+                val phoneMatches = saved.audio.values.count { it.origin == BigPlaylistOfflineStore.ORIGIN_PHONE }
+                val remaining = detail.songs.size - saved.audio.size
                 _uiState.update {
                     it.copy(
                         bigPlaylistError = null,
-                        bigPlaylistMessage = "歌单已保存到手机（不含音频）：共 ${detail.songs.size} 首，已有离线音频 ${keptAudio.size} 首。" +
-                            "之后可在每首歌右边点「下载」，或点“下载缺失歌曲”慢慢补齐。",
+                        bigPlaylistMessage = "歌单已保存到手机（不下载歌曲）：共 ${detail.songs.size} 首；本机曲库匹配 $phoneMatches 首，" +
+                            "离线音频共 ${saved.audio.size} 首。" +
+                            if (remaining > 0) "其余 $remaining 首可逐首点「下载」慢慢补齐。" else "已全部离线。",
                     )
                 }
             } catch (error: Exception) {
@@ -1500,6 +1528,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun phoneOfflineAudio(songKey: String, track: Track): OfflineAudio = OfflineAudio(
+        songKey = songKey,
+        uri = track.uri,
+        origin = BigPlaylistOfflineStore.ORIGIN_PHONE,
+        bytes = track.sizeBytes,
+        savedAt = System.currentTimeMillis(),
+        provider = BigPlaylistOfflineStore.ORIGIN_PHONE,
+        providerId = track.mediaId.toString(),
+    )
+
     fun cancelBigPlaylistDownload() {
         WorkManager.getInstance(app).cancelUniqueWork(BigPlaylistDownloadWorker.UNIQUE_WORK_NAME)
     }
@@ -1509,15 +1547,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             AudioBindingSource.PHONE -> {
                 val track = state.tracks.firstOrNull { it.mediaId.toString() == binding.mediaId } ?: return null
                 if (!BigPlaylistOfflineStore.isUriUsable(app, track.uri)) return null
-                OfflineAudio(
-                    songKey = song.key,
-                    uri = track.uri,
-                    origin = BigPlaylistOfflineStore.ORIGIN_PHONE,
-                    bytes = track.sizeBytes,
-                    savedAt = System.currentTimeMillis(),
-                    provider = BigPlaylistOfflineStore.ORIGIN_PHONE,
-                    providerId = track.mediaId.toString(),
-                )
+                phoneOfflineAudio(song.key, track)
             }
             AudioBindingSource.PC -> {
                 val track = state.pcTracks.firstOrNull { it.id == binding.mediaId } ?: return null
