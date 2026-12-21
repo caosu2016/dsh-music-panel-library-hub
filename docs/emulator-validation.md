@@ -145,3 +145,18 @@
 
 - `playOnlineQueueFrom`/`playMixedQueuePoc` 设置 `autoSkipBudget`；`Player.Listener.onPlayerError` 在还有下一项时 `seekToNextMediaItem()`，并用 `onlineImportMessage` 提示。
 - versionCode 23，Gradle assembleDebug 通过；未做故障注入实测，暂不把该行为计为验证通过。
+
+### 0.12.0-poc17：大歌单离线保存、扫描缓存、播放模式与离线清理
+
+环境：Android 16 模拟器 `BreezeTest`，APK versionCode 32 / versionName `0.12.0-poc17`（40,901,033 字节，SHA-256 `48d413692ea726b2ed821713d72704c87bc09297c00caba51819fded0db38c66`），PC Hub 与 Navidrome 正常运行。
+
+- **下载**：通过 Hub API 创建 5 首临时大歌单：`qq:291701277`（QQ 无完整地址）、`qq:204327949`（手机本机 `daikuluotian-clip`）、`qq:361845267`（wukong）、`qq:468153720`（QQ 可播）、`qq:101786330`（QQ 主源不可用、网易云备用源可播）。点「下载整张歌单」后显示 3/5 首离线（手机已有 1、在线下载 2），2 首失败；`files/big-playlist-offline/*.json` 中 `audio` 为 3 条（手机本机 content URI 1 条、QQ `.m4a` 2,235,276 字节、网易云备用源 `.mp3` 2,848,941 字节），`failures` 保留 QQ 平台原因。实际文件位于 `/storage/emulated/0/Android/data/com.breezeshaw.musiclibrary/files/Music/big-playlist-offline/<hash>/`。
+- **脱网重启**：关闭移动数据/Wi-Fi（`cmd connectivity airplane-mode enable`、`adb reverse --remove-all`；`Active default network: none`），`am force-stop` 后重开。大歌单列表仍显示该临时歌单「5 首 · 离线可用 3/5 首」及离线快照横幅；详情显示「离线可用 3/5 首」「继续离线下载」「最近未完成：シグナル (English Ver.)、wukong」，每首有「已离线/未离线」标记。打开详情时 PC 请求失败但保留离线快照。
+- **无 PC/网络播放**：点播放大歌单，首次扫描提示「3 首可播（离线保存 3），跳过 2 首」；`dumpsys media_session` 为 `PLAYING`、active item id 0、metadata `daikuluotian （clip）`。点「下一首」后 active item id 1、metadata `It’s Going Down Now`（QQ 离线 `.m4a`）持续 PLAYING；再点下一首 item 2、metadata `チームの地力`（网易云备用源离线 `.mp3`）持续 PLAYING，无 ExoPlaybackException/FATAL。
+- **扫描缓存**：同进程再次点「播放大歌单」提示「已复用本次启动的扫描结果」，未重新扫描；5 首中可播 3、跳过 2。通过 Hub API 远端移除 4 首后，在 App 刷新，详情自动更新为 1 首并清掉旧播报；再点播放提示「首次扫描完成并缓存到本次启动结束。1 首可播（离线保存 1），跳过 0 首」，确认歌单更新会使缓存失效。重装/重开 App 后首次播放也重新扫描（本次启动内缓存只在内存）。
+- **播放模式**（在离线副本上验证）：
+  - 顺序播放：切换到「顺序播放」，单曲队列播到 66 秒片段末尾后 `PlaybackState` 变为 `STOPPED(1)`、App 显示「已选中」；再点播放从 0 重新 `PLAYING`。
+  - 单曲循环：切到「单曲循环」后播放 66 秒片段，等待一轮结束，仍为 `PLAYING`、active item id 0、位置约 7 秒，说明已从头循环；界面显示「单曲循环 · 点按切换」。
+  - 随机播放：切到「随机播放」后两次生成 shuffle 顺序，记录的 active item id 分别为 `0→1→2→0`（本轮）与 `0→2→1→0→2`（重新切换模式并重播后），覆盖全部 3 首并回到开头继续；界面显示「按随机顺序循环播放」。播放模式保存在 `playback_mode` SharedPreferences，重装后仍保留。
+- **删除离线文件**：点「删除离线文件」弹出二次确认框；确认后提示释放约 4.8 MB，内部索引目录与外部音频目录均清空；详情恢复「2 首 · 未离线保存」和「下载整张歌单」按钮，PC 歌单仍在；随后通过 API 删除临时大歌单，App 刷新后仅剩用户原「大歌单白日曲」279 首。测试期间未改动原大歌单。
+- **已知限制**：测试中 `wukong` 条目在 QQ 平台为「未知歌手」且时长 0，手机本机虽有同名 `wukong` 音频，但现有「标题+歌手」保守匹配不会复用（避免因同名误播翻唱/现场版）；离线下载显示该首失败。平台无完整权限的歌曲同样会失败并保留原因。Android 下载由 ViewModel 协程驱动，若进程被杀死会停止（已完成歌曲/索引保留，可继续）；没有前台下载通知、无 Wi-Fi-only 限制、无跨歌单去重。产品改进建议见 `docs/android-ux-review.md`。

@@ -23,17 +23,20 @@ data class NeteaseStream(
 object NeteaseClient {
     private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36"
 
+    /** Headers needed both for resolving a stream and for downloading its bytes. */
+    fun requestHeaders(context: Context): Map<String, String> = buildMap {
+        put("User-Agent", USER_AGENT)
+        put("Referer", "https://music.163.com/")
+        NeteaseSessionStore.read(context)?.takeIf { it.isNotBlank() }?.let { put("Cookie", it) }
+    }
+
     fun resolveSong(context: Context, id: String): NeteaseStream {
         val ids = URLEncoder.encode("[$id]", Charsets.UTF_8.name())
         val connection = URL("https://music.163.com/api/song/enhance/player/url/v1?encodeType=mp3&level=standard&ids=$ids")
             .openConnection() as HttpURLConnection
         connection.connectTimeout = 10_000
         connection.readTimeout = 25_000
-        connection.setRequestProperty("User-Agent", USER_AGENT)
-        connection.setRequestProperty("Referer", "https://music.163.com/")
-        NeteaseSessionStore.read(context)?.takeIf { it.isNotBlank() }?.let {
-            connection.setRequestProperty("Cookie", it)
-        }
+        for ((name, value) in requestHeaders(context)) connection.setRequestProperty(name, value)
         try {
             val status = connection.responseCode
             val text = (if (status in 200..299) connection.inputStream else connection.errorStream)

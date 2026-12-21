@@ -115,7 +115,6 @@ class MainActivity : ComponentActivity() {
                     onCancelNeteaseLogin = viewModel::cancelNeteaseLogin,
                     onOpenNeteaseLogin = { neteaseWebLoginLauncher.launch(Intent(context, NeteaseWebLoginActivity::class.java)) },
                     onOpenQqLogin = { qqWebLoginLauncher.launch(Intent(context, QqWebLoginActivity::class.java)) },
-                    onPlayMixedQueuePoc = viewModel::playMixedQueuePoc,
                     onConnectPc = viewModel::connectPc,
                     onSyncPc = viewModel::syncPc,
                     onDisconnectPc = viewModel::disconnectPc,
@@ -138,6 +137,10 @@ class MainActivity : ComponentActivity() {
                     onRemoveFromBigPlaylist = viewModel::removeSongFromBigPlaylist,
                     onAddToBigPlaylist = viewModel::addOnlineSongToBigPlaylist,
                     onPlayBigPlaylist = viewModel::playBigPlaylist,
+                    onDownloadBigPlaylist = viewModel::downloadBigPlaylistOffline,
+                    onCancelBigPlaylistDownload = viewModel::cancelBigPlaylistDownload,
+                    onRescanBigPlaylist = viewModel::rescanBigPlaylist,
+                    onDeleteBigPlaylistOffline = viewModel::deleteBigPlaylistOffline,
                     onCheckUpdate = { viewModel.checkForAppUpdate(true) },
                     onInstallUpdate = {
                         state.updateReadyPath?.let { path ->
@@ -150,6 +153,7 @@ class MainActivity : ComponentActivity() {
                     onTogglePlayback = viewModel::togglePlayback,
                     onPrevious = viewModel::skipPrevious,
                     onNext = viewModel::skipNext,
+                    onCyclePlaybackMode = viewModel::cyclePlaybackMode,
                 )
             }
         }
@@ -171,7 +175,6 @@ private fun LibraryScreen(
     onCancelNeteaseLogin: () -> Unit,
     onOpenNeteaseLogin: () -> Unit,
     onOpenQqLogin: () -> Unit,
-    onPlayMixedQueuePoc: () -> Unit,
     onConnectPc: (String, String, String) -> Unit,
     onSyncPc: () -> Unit,
     onDisconnectPc: () -> Unit,
@@ -194,12 +197,17 @@ private fun LibraryScreen(
     onRemoveFromBigPlaylist: (BigPlaylistSong) -> Unit,
     onAddToBigPlaylist: (String, com.breezeshaw.musiclibrary.data.OnlineSong) -> Unit,
     onPlayBigPlaylist: (String?) -> Unit,
+    onDownloadBigPlaylist: () -> Unit,
+    onCancelBigPlaylistDownload: () -> Unit,
+    onRescanBigPlaylist: () -> Unit,
+    onDeleteBigPlaylistOffline: () -> Unit,
     onCheckUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
     onDismissUpdate: () -> Unit,
     onTogglePlayback: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    onCyclePlaybackMode: () -> Unit,
 ) {
     val stats = remember(state.tracks) { state.tracks.stats() }
     var query by rememberSaveable { mutableStateOf("") }
@@ -257,6 +265,8 @@ private fun LibraryScreen(
                     onToggle = onTogglePlayback,
                     onPrevious = onPrevious,
                     onNext = onNext,
+                    playbackMode = state.playbackMode,
+                    onCyclePlaybackMode = onCyclePlaybackMode,
                 )
             }
         },
@@ -293,7 +303,6 @@ private fun LibraryScreen(
                     onCancelNeteaseLogin = onCancelNeteaseLogin,
                     onOpenNeteaseLogin = onOpenNeteaseLogin,
                     onOpenQqLogin = onOpenQqLogin,
-                    onPlayMixedQueuePoc = onPlayMixedQueuePoc,
                     onAddToBigPlaylist = onAddToBigPlaylist,
                 )
                 return@Column
@@ -306,6 +315,10 @@ private fun LibraryScreen(
                     onClose = onCloseBigPlaylist,
                     onRemoveSong = onRemoveFromBigPlaylist,
                     onPlay = onPlayBigPlaylist,
+                    onDownload = onDownloadBigPlaylist,
+                    onCancelDownload = onCancelBigPlaylistDownload,
+                    onRescan = onRescanBigPlaylist,
+                    onDeleteOffline = onDeleteBigPlaylistOffline,
                 )
                 return@Column
             }
@@ -499,28 +512,58 @@ private fun NowPlayingBar(
     onToggle: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    playbackMode: PlaybackMode,
+    onCyclePlaybackMode: () -> Unit,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         tonalElevation = 6.dp,
         shadowElevation = 6.dp,
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(if (isPlaying) "正在播放" else "已选中", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(track.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (isPlaying) "正在播放" else "已选中", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(12.dp))
+                TextButton(onClick = onPrevious) { Text("上一首") }
+                TextButton(onClick = onNext) { Text("下一首") }
+                FilledTonalButton(onClick = onToggle) { Text(if (isPlaying) "暂停" else "播放") }
             }
-            Spacer(Modifier.width(12.dp))
-            TextButton(onClick = onPrevious) { Text("上一首") }
-            TextButton(onClick = onNext) { Text("下一首") }
-            FilledTonalButton(onClick = onToggle) { Text(if (isPlaying) "暂停" else "播放") }
+            Row(
+                modifier = Modifier.padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("播放模式", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    onClick = onCyclePlaybackMode,
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                ) {
+                    Text(
+                        "${playbackMode.label} · 点按切换",
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    playbackMode.description,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -563,7 +606,7 @@ private fun EmptyLibrary() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(16.dp))
-        Text("下一阶段会加入 PC 主库连接和仅 Wi‑Fi 的定期同步。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        Text("也可以在「在线歌单」中把歌曲加入大歌单，或把已匹配的歌曲导入 PC 主库。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
     }
 }
 

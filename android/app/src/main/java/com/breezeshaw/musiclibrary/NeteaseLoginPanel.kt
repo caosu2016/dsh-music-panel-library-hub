@@ -53,7 +53,7 @@ internal fun NeteaseLoginPanel(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("网易云音乐扫码登录（试验）", style = MaterialTheme.typography.titleMedium)
+            Text("网易云音乐扫码登录", style = MaterialTheme.typography.titleMedium)
             val qrUrl = state.neteaseLoginQrUrl
             val bitmap = remember(qrUrl) { qrUrl?.let(::makeQrBitmap) }
             if (bitmap != null) {

@@ -82,7 +82,6 @@ internal fun OnlinePlaylistTab(
     onOpenNeteaseLogin: () -> Unit,
     onOpenQqLogin: () -> Unit,
     onAddToBigPlaylist: (String, OnlineSong) -> Unit,
-    onPlayMixedQueuePoc: () -> Unit,
 ) {
     val detail = state.onlineDetail
     if (detail != null) {
@@ -102,7 +101,7 @@ internal fun OnlinePlaylistTab(
             Column(Modifier.weight(1f)) {
                 Text("在线账号歌单", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(
-                    "歌单目录仍由 PC 的 DSH 账号读取；手机登录只把本机取流会话加密保存。",
+                    "歌单目录从 PC 读取；手机登录用于直接播放账号可用的歌曲，登录态加密保存在本机。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -126,10 +125,6 @@ internal fun OnlinePlaylistTab(
         NeteaseLoginPanel(state, onCancel = onCancelNeteaseLogin)
         if (!state.neteaseLoggedIn && state.neteaseLoginQrUrl == null) {
             TextButton(onClick = onStartNeteaseLogin) { Text("用另一台设备扫码登录") }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onPlayMixedQueuePoc) { Text("跨平台队列试验：QQ → 网易云") }
-            Text("（使用已确认可播的两首免费流）", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (!state.pcConfigured) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -270,7 +265,7 @@ private fun OnlinePlaylistDetailView(
             }
         }
         Text(
-            "“主库播放”可直接播放已收录到 PC 的版本；网易云/QQ 歌曲可试用“手机直连”（试验），无完整播放权限的歌曲会提示失败，仍可打开原页面。",
+            "“主库播放”直接播放已收录到 PC 的版本；其他歌曲点“手机播放”，只有平台允许完整播放的曲目才会进入手机播放队列，无权限时会提示失败，仍可打开原页面。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(vertical = 6.dp),
@@ -333,9 +328,9 @@ private fun OnlinePlaylistDetailView(
                         if (local != null) {
                             TextButton(onClick = { onPlayPc(local) }) { Text("主库播放") }
                         } else if (song.provider == "netease") {
-                            TextButton(onClick = { onPlayNetease(song) }) { Text("手机直连（试验）") }
+                            TextButton(onClick = { onPlayNetease(song) }) { Text("手机播放") }
                         } else if (song.provider == "qq") {
-                            TextButton(onClick = { onPlayQq(song) }) { Text("手机直连（试验）") }
+                            TextButton(onClick = { onPlayQq(song) }) { Text("手机播放") }
                         } else {
                             TextButton(
                                 onClick = {
