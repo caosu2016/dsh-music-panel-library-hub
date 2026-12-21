@@ -146,6 +146,20 @@
 - `playOnlineQueueFrom`/`playMixedQueuePoc` 设置 `autoSkipBudget`；`Player.Listener.onPlayerError` 在还有下一项时 `seekToNextMediaItem()`，并用 `onlineImportMessage` 提示。
 - versionCode 23，Gradle assembleDebug 通过；未做故障注入实测，暂不把该行为计为验证通过。
 
+### 0.12.0-poc18：WorkManager 后台下载、来源绑定、正在播放页
+
+环境：Android 16 模拟器 `BreezeTest`，versionCode 33 / `0.12.0-poc18`（40,475,089 字节，SHA-256 `e776b2eb9af90fd8c871d9671513d8a6c8591f5294bbadb5d44a2475f74efc85`），Hub 4534 与 Navidrome 4533 正常。测试大歌单为 5 首临时歌单，未改用户原 279 首「大歌单白日曲」。
+
+- **播放模式与匹配单测**：`PlaybackModeTest` 4 项（循环顺序、默认值、Media3 映射、睡眠定时时长）与 `TrackMatchingTest` 3 项（标题/歌手规范化、别名兼容、歌手不一致不误配）全部通过。
+- **前台下载**：首次点「下载整张歌单」时活动网络是计费移动网络，弹出「本次用流量 / 仅 Wi‑Fi 下载」；选仅 Wi‑Fi 时先请求 Android 13+ 通知权限，允许后任务进入队列，UI 显示等待 Wi‑Fi（WorkManager 日志为 constraint 未满足），切到本机曲库页顶部仍有排队进度条；取消排队后 UI 恢复「尚未离线保存」。选择「本次用流量」后任务以前台 Worker 启动：日志多次 `Moving WorkSpec ... to the foreground`，`dumpsys activity services` 显示 `SystemForegroundService isForeground=true foregroundId=7001 foregroundServiceType dataSync`，通知频道 `offline_download`。2 秒时 UI 显示「正在处理 4/5：チームの地力」「已离线 2/5 首 · 3.8 MB」。
+- **切后台完成**：Worker 开始后约 0.5 秒按 Home，约 5 秒后 logcat `WM-WorkerWrapper: Worker result SUCCESS`；再回 App 任务已从 `bigPlaylistDownloadProgress` 清除，显示 4/5 首离线（手机已有 2、在线下载 2）、1 首失败，全局进度条消失。说明下载不依赖页面协程存活。
+- **管理 job 文件修复**：第一次试验发现下载任务文件放在 `files/big-playlist-offline/download-job.json` 会被离线目录扫描当作空离线包（取消后误显示「已保存 0/5」）；已移到 `files/download-job.json` 并让离线索引扫描忽略旧名。复测取消后正确显示「没有保存任何音频」。
+- **失败解释 + 绑定**：未完成曲行展示平台原因「QQ 音乐没有返回完整播放地址（可能需要会员或版权授权）」与「手动绑定」。打开 wukong 的绑定弹窗，预填搜索 wukong，列出手机本机 1 条和 PC 主库 1 条；选手机本机后离线计数 3/5→4/5，绑定行出现「已手动绑定：手机本机《wukong》」「换绑/解除」，`files/big-playlist-bindings.json` 写入 `{"source":"phone","id":"18"}`。重新扫描结果 4 首可播（离线保存 3、手机本机 1），播放该行媒体元数据为 wukong/Some Artist。
+- **正在播放页**：点底栏展开后显示进度（0:17/1:40）、队列 3 首及高亮；点击进度条约 3/4 处后 `PlaybackState.position=74615`；点队列第 1 行切到 daikuluotian-clip（active item 0，PLAYING）；睡眠定时选择「播完当前曲」后等待 66 秒片段结束，播放器 `PAUSED` 在下一首 active item 1、position≈42ms，UI 睡眠定时恢复关闭，再点播放继续。底栏仍保留模式切换/上一首/下一首/播放。
+- **脱网重启与搜索**：飞行模式 + 关闭数据 + 删除 `adb reverse` + 强杀重开 App，列表显示离线音频约 4.8 MB 与「5 首 · 离线可用 4/5 首」，详情在无法连接 PC 时显示离线快照，首次扫描并播放到 daikuluotian-clip 保持 PLAYING；在大歌单搜索框输入 wukong 后显示「显示 1/5 首」，仅 wukong 行和其手动绑定标签可见。
+- **数据清理**：临时大歌单已从 Hub 删除，App 私有离线索引/音频、绑定、下载任务文件已清理，重新冷启动后大歌单列表只有用户原「大歌单白日曲」279 首。
+- **未验证**：真实锁屏长时间、系统低内存杀进程后 WorkManager 重调度、Wi‑Fi 与移动网络切换、200 MB 空间不足、绑定未下载 PC 曲目、并发多个下载任务；真机未复测。
+
 ### 0.12.0-poc17：大歌单离线保存、扫描缓存、播放模式与离线清理
 
 环境：Android 16 模拟器 `BreezeTest`，APK versionCode 32 / versionName `0.12.0-poc17`（40,901,033 字节，SHA-256 `48d413692ea726b2ed821713d72704c87bc09297c00caba51819fded0db38c66`），PC Hub 与 Navidrome 正常运行。

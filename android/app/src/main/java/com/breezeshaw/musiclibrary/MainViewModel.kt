@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.net.ConnectivityManager
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.Observer
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MediaItem
@@ -12,16 +13,23 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import com.breezeshaw.musiclibrary.data.PcPreferences
 import com.breezeshaw.musiclibrary.data.PcPlaylist
 import com.breezeshaw.musiclibrary.data.BigPlaylist
+import com.breezeshaw.musiclibrary.data.AudioBinding
+import com.breezeshaw.musiclibrary.data.AudioBindingSource
+import com.breezeshaw.musiclibrary.data.BigPlaylistBindingStore
+import com.breezeshaw.musiclibrary.data.BigPlaylistDownloadJobStore
 import com.breezeshaw.musiclibrary.data.BigPlaylistOfflineStore
 import com.breezeshaw.musiclibrary.data.BigPlaylistSong
 import com.breezeshaw.musiclibrary.data.BigPlaylistSummary
 import com.breezeshaw.musiclibrary.data.OfflineAudio
 import com.breezeshaw.musiclibrary.data.OfflineBigPlaylist
+import com.breezeshaw.musiclibrary.data.PendingDownloadJob
 import com.breezeshaw.musiclibrary.data.PcSync
 import com.breezeshaw.musiclibrary.data.PcSyncWorker
 import com.breezeshaw.musiclibrary.data.PcTrack
@@ -38,9 +46,7 @@ import com.breezeshaw.musiclibrary.data.QqStream
 import com.breezeshaw.musiclibrary.data.normalizePcServer
 import com.breezeshaw.musiclibrary.data.Track
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -51,6 +57,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+
+private const val MIN_BIG_PLAYLIST_FREE_BYTES = 200L * 1024 * 1024
 
 data class LibraryUiState(
     val tracks: List<Track> = emptyList(),
@@ -87,6 +95,7 @@ data class LibraryUiState(
     val bigPlaylistsFromCacheOnly: Boolean = false,
     val offlineBigPlaylists: List<OfflineBigPlaylist> = emptyList(),
     val bigPlaylistDownloadProgress: BigPlaylistDownloadProgress? = null,
+    val bigPlaylistBindings: Map<String, AudioBinding> = emptyMap(),
     val playbackMode: PlaybackMode = PlaybackMode.SEQUENTIAL,
     val neteaseLoggedIn: Boolean = false,
     val neteaseLoginVisible: Boolean = false,
@@ -103,6 +112,13 @@ data class LibraryUiState(
     val error: String? = null,
     val nowPlaying: PlaybackItem? = null,
     val isPlaying: Boolean = false,
+    val playbackPositionMs: Long = 0L,
+    val playbackDurationMs: Long = 0L,
+    val bufferedPositionMs: Long = 0L,
+    val playbackQueue: List<PlaybackItem> = emptyList(),
+    val playbackQueueIndex: Int = -1,
+    val sleepTimerOption: SleepTimerOption = SleepTimerOption.OFF,
+    val sleepTimerRemainingMs: Long? = null,
 )
 
 data class PlaybackItem(
@@ -120,6 +136,7 @@ data class BigPlaylistDownloadProgress(
     val available: Int,
     val bytes: Long,
     val currentTitle: String = "",
+    val waitingForNetwork: Boolean = false,
 )
 
 private data class ResolvedBigSong(
@@ -133,11 +150,6 @@ private data class BigPlaylistScan(
     val resolved: List<ResolvedBigSong>,
 )
 
-private sealed interface OfflineAudioResolution {
-    data class Found(val audio: OfflineAudio) : OfflineAudioResolution
-    data class Missing(val reason: String) : OfflineAudioResolution
-}
-
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = (application as MusicLibraryApplication).repository
     private val _uiState = MutableStateFlow(LibraryUiState())
@@ -148,8 +160,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Process-lifetime only: closing the app (or a playlist update) drops this cache. */
     private val bigPlaylistScans = mutableMapOf<String, BigPlaylistScan>()
     private var bigPlaylistDetailRequest = 0
-    private var bigPlaylistDownloadJob: Job? = null
+    private var pendingDownloadJob: PendingDownloadJob? = null
     private var activeBigPlaylistId: String? = null
+    private var sleepTimerDeadlineMs: Long? = null
+    private val downloadWorkInfos = WorkManager.getInstance(app).getWorkInfosForUniqueWorkLiveData(
+        BigPlaylistDownloadWorker.UNIQUE_WORK_NAME,
+    )
+    private val downloadWorkObserver = Observer<List<WorkInfo>> { infos -> handleDownloadWorkInfos(infos) }
     private val controllerReady = CompletableDeferred<MediaController>()
     private val controllerFuture: ListenableFuture<MediaController>
     private var controller: MediaController? = null
@@ -162,10 +179,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val item = playbackItem(mediaItem) ?: return
             _uiState.update { it.copy(nowPlaying = item, error = null) }
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+            ) {
+                if (_uiState.value.sleepTimerOption == SleepTimerOption.END_OF_TRACK) {
+                    controller?.pause()
+                    clearSleepTimer()
+                }
+            }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_ENDED) _uiState.update { it.copy(isPlaying = false) }
+            if (playbackState == Player.STATE_ENDED) {
+                _uiState.update { it.copy(isPlaying = false) }
+                if (_uiState.value.sleepTimerOption == SleepTimerOption.END_OF_TRACK) clearSleepTimer()
+            }
+        }
+
+        override fun onEvents(player: Player, events: Player.Events) {
+            updatePlaybackSnapshot(player)
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -215,6 +247,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     controller = ready
                     ready.addListener(playbackListener)
                     ready.applyPlaybackMode(_uiState.value.playbackMode)
+                    updatePlaybackSnapshot(ready)
                     ready.currentMediaItem?.let { item ->
                         playbackItem(item)?.let { current -> _uiState.update { it.copy(nowPlaying = current) } }
                     }
@@ -231,6 +264,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val cached = withContext(Dispatchers.IO) { repository.cachedTracks() }
             val cachedPc = withContext(Dispatchers.IO) { repository.cachedRemoteTracks() }
             val offline = withContext(Dispatchers.IO) { BigPlaylistOfflineStore.list(app) }
+            val pendingDownload = withContext(Dispatchers.IO) { BigPlaylistDownloadJobStore.read(app) }
+            pendingDownloadJob = pendingDownload
             val config = PcPreferences.read(app)
             _uiState.update {
                 it.copy(
@@ -240,6 +275,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     pcConfigured = config != null,
                     pcLastSync = PcPreferences.lastSync(app),
                     offlineBigPlaylists = offline,
+                    bigPlaylistDownloadProgress = pendingDownload?.let { pendingDownloadProgress(it, offline) },
                     bigPlaylists = mergeBigPlaylistSummaries(emptyList(), offline),
                     bigPlaylistsLoaded = offline.isNotEmpty(),
                     bigPlaylistsFromCacheOnly = offline.isNotEmpty(),
@@ -250,6 +286,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (config != null) {
                 syncPc()
                 checkForAppUpdate()
+            }
+            downloadWorkInfos.observeForever(downloadWorkObserver)
+            viewModelScope.launch {
+                while (true) {
+                    playbackTick()
+                    delay(500)
+                }
             }
         }
     }
@@ -307,19 +350,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun matchPhoneLocal(song: OnlineSong): Track? {
-        fun key(value: String) = value.lowercase().filter { it.isLetterOrDigit() }
-        val title = key(song.title)
-        if (title.isEmpty()) return null
-        val artists = song.artist.split('/', '、', ';', '&').map(::key).filter { it.length > 1 }
-        return _uiState.value.tracks.firstOrNull { track ->
-            if (key(track.title) != title) false
-            else {
-                val localArtist = key(track.artist)
-                localArtist.isNotEmpty() && (localArtist in artists || artists.any { it.contains(localArtist, true) || localArtist.contains(it, true) })
-            }
-        }
-    }
+    private fun matchPhoneLocal(song: OnlineSong): Track? = matchPhoneTrack(song, _uiState.value.tracks)
 
     private suspend fun resolveMobileItem(song: OnlineSong): PlaybackItem? {
         return try {
@@ -353,7 +384,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun resolveBoundPlaybackItem(song: BigPlaylistSong): PlaybackItem? {
+        val binding = _uiState.value.bigPlaylistBindings[song.key] ?: return null
+        return when (binding.source) {
+            AudioBindingSource.PHONE -> {
+                val track = _uiState.value.tracks.firstOrNull { it.mediaId.toString() == binding.mediaId }
+                    ?: return null
+                PlaybackItem("local:${track.mediaId}", track.title, track.artist, track.uri)
+            }
+            AudioBindingSource.PC -> {
+                val track = _uiState.value.pcTracks.firstOrNull { it.id == binding.mediaId } ?: return null
+                val localPath = track.offlinePath?.takeIf { File(it).isFile }
+                val uri = localPath?.let { Uri.fromFile(File(it)).toString() } ?: PcSync.streamUrl(app, track.id)
+                uri?.let { PlaybackItem("pc:${track.id}", track.title, track.artist, it) }
+            }
+        }
+    }
+
     private suspend fun resolveBigPlaylistSong(playlistId: String, song: BigPlaylistSong): PlaybackItem? {
+        resolveBoundPlaybackItem(song)?.let { return it }
         val offline = _uiState.value.offlineBigPlaylists
             .firstOrNull { it.playlist.id == playlistId }
             ?.audio
@@ -561,6 +610,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             artist = item.mediaMetadata.artist?.toString().orEmpty(),
             uri = item.localConfiguration?.uri?.toString().orEmpty(),
         )
+    }
+
+    private fun updatePlaybackSnapshot(player: Player) {
+        val queue = ArrayList<PlaybackItem>(player.mediaItemCount)
+        for (index in 0 until player.mediaItemCount) {
+            playbackItem(player.getMediaItemAt(index))?.let { queue += it }
+        }
+        val duration = player.duration.takeIf { it > 0L } ?: 0L
+        _uiState.update { state ->
+            state.copy(
+                playbackQueue = if (state.playbackQueue == queue) state.playbackQueue else queue,
+                playbackQueueIndex = player.currentMediaItemIndex,
+                playbackPositionMs = player.currentPosition.coerceAtLeast(0L),
+                playbackDurationMs = duration,
+                bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0L),
+            )
+        }
+    }
+
+    private fun playbackTick() {
+        val active = controller ?: return
+        if (active.mediaItemCount == 0) return
+        val now = System.currentTimeMillis()
+        val deadline = sleepTimerDeadlineMs
+        var expired = false
+        if (deadline != null && now >= deadline) {
+            expired = true
+            if (active.isPlaying) active.pause()
+            sleepTimerDeadlineMs = null
+        }
+        val duration = active.duration.takeIf { it > 0L } ?: 0L
+        _uiState.update { state ->
+            state.copy(
+                playbackPositionMs = active.currentPosition.coerceAtLeast(0L),
+                playbackDurationMs = duration,
+                bufferedPositionMs = active.bufferedPosition.coerceAtLeast(0L),
+                playbackQueueIndex = active.currentMediaItemIndex,
+                sleepTimerOption = if (expired) SleepTimerOption.OFF else state.sleepTimerOption,
+                sleepTimerRemainingMs = if (expired) null else deadline?.let { (it - now).coerceAtLeast(0L) },
+            )
+        }
+    }
+
+    private fun clearSleepTimer() {
+        sleepTimerDeadlineMs = null
+        _uiState.update { it.copy(sleepTimerOption = SleepTimerOption.OFF, sleepTimerRemainingMs = null) }
     }
 
     private suspend fun playbackController(): MediaController? = try {
@@ -839,6 +934,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             state.copy(
                 bigPlaylistDetail = detail,
                 bigPlaylistDetailLoading = false,
+                bigPlaylistBindings = BigPlaylistBindingStore.readForPlaylist(app, detail.id),
                 bigPlaylists = state.bigPlaylists.map {
                     if (it.id == detail.id) {
                         BigPlaylistSummary(detail.id, detail.name, detail.songs.size, detail.updatedAt)
@@ -959,12 +1055,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val request = ++bigPlaylistDetailRequest
+        val bindings = BigPlaylistBindingStore.readForPlaylist(app, id)
         _uiState.update { state ->
             state.copy(
                 bigPlaylistDetailLoading = config != null,
                 bigPlaylistError = null,
                 bigPlaylistMessage = null,
                 bigPlaylistDetail = snapshot ?: state.bigPlaylistDetail?.takeIf { it.id == id },
+                bigPlaylistBindings = bindings,
             )
         }
         if (config == null) return
@@ -997,7 +1095,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun closeBigPlaylist() {
         bigPlaylistDetailRequest++
         _uiState.update {
-            it.copy(bigPlaylistDetail = null, bigPlaylistDetailLoading = false, bigPlaylistError = null, bigPlaylistMessage = null)
+            it.copy(
+                bigPlaylistDetail = null,
+                bigPlaylistDetailLoading = false,
+                bigPlaylistError = null,
+                bigPlaylistMessage = null,
+                bigPlaylistBindings = emptyMap(),
+            )
         }
     }
 
@@ -1193,274 +1297,266 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun resolveOfflineAudio(playlistId: String, song: BigPlaylistSong): OfflineAudioResolution {
-        val errors = ArrayList<String>()
-        val candidates = listOf(song.toOnlineSong()) + song.alternates
-        for (candidate in candidates) {
-            try {
-                val local = matchPhoneLocal(candidate)
-                if (local != null && BigPlaylistOfflineStore.isUriUsable(app, local.uri)) {
-                    return OfflineAudioResolution.Found(
-                        OfflineAudio(
-                            songKey = song.key,
-                            uri = local.uri,
-                            origin = BigPlaylistOfflineStore.ORIGIN_PHONE,
-                            bytes = local.sizeBytes,
-                            savedAt = System.currentTimeMillis(),
-                            provider = BigPlaylistOfflineStore.ORIGIN_PHONE,
-                            providerId = local.mediaId.toString(),
-                        ),
+    private fun pendingDownloadProgress(
+        job: PendingDownloadJob,
+        offline: List<OfflineBigPlaylist>,
+        waiting: Boolean = true,
+    ): BigPlaylistDownloadProgress {
+        val playlist = job.playlist
+        val keys = playlist.songs.mapTo(HashSet()) { it.key }
+        val usable = offline.firstOrNull { it.playlist.id == playlist.id }?.audio.orEmpty()
+            .filterKeys { it in keys }
+            .values
+        return BigPlaylistDownloadProgress(
+            playlistId = playlist.id,
+            playlistName = playlist.name,
+            processed = 0,
+            total = playlist.songs.size,
+            available = usable.size,
+            bytes = usable.sumOf { it.bytes },
+            waitingForNetwork = waiting,
+        )
+    }
+
+    private fun handleDownloadWorkInfos(infos: List<WorkInfo>?) {
+        val job = pendingDownloadJob ?: return
+        val info = infos?.firstOrNull { it.id.toString() == job.workId } ?: return
+        when (info.state) {
+            WorkInfo.State.ENQUEUED -> {
+                _uiState.update {
+                    it.copy(bigPlaylistDownloadProgress = pendingDownloadProgress(job, it.offlineBigPlaylists, waiting = true))
+                }
+            }
+            WorkInfo.State.BLOCKED, WorkInfo.State.RUNNING -> {
+                val data = info.progress
+                val started = data.getInt(BigPlaylistDownloadWorker.KEY_TOTAL, 0) > 0
+                if (!started) {
+                    _uiState.update {
+                        it.copy(bigPlaylistDownloadProgress = pendingDownloadProgress(job, it.offlineBigPlaylists, waiting = false))
+                    }
+                } else {
+                    val progress = BigPlaylistDownloadProgress(
+                        playlistId = data.getString(BigPlaylistDownloadWorker.KEY_PLAYLIST_ID) ?: job.playlist.id,
+                        playlistName = data.getString(BigPlaylistDownloadWorker.KEY_PLAYLIST_NAME) ?: job.playlist.name,
+                        processed = data.getInt(BigPlaylistDownloadWorker.KEY_PROCESSED, 0),
+                        total = data.getInt(BigPlaylistDownloadWorker.KEY_TOTAL, job.playlist.songs.size),
+                        available = data.getInt(BigPlaylistDownloadWorker.KEY_AVAILABLE, 0),
+                        bytes = data.getLong(BigPlaylistDownloadWorker.KEY_BYTES, 0L),
+                        currentTitle = data.getString(BigPlaylistDownloadWorker.KEY_CURRENT_TITLE).orEmpty(),
                     )
+                    _uiState.update { it.copy(bigPlaylistDownloadProgress = progress, bigPlaylistError = null) }
                 }
-                val pcTrack = matchPcTrack(candidate, _uiState.value.pcTracks)
-                if (pcTrack != null) {
-                    val savedPath = pcTrack.offlinePath?.takeIf { path -> File(path).let { it.isFile && it.length() > 0L } }
-                    if (savedPath != null) {
-                        return OfflineAudioResolution.Found(
-                            OfflineAudio(
-                                songKey = song.key,
-                                uri = Uri.fromFile(File(savedPath)).toString(),
-                                origin = BigPlaylistOfflineStore.ORIGIN_PC,
-                                bytes = File(savedPath).length(),
-                                savedAt = System.currentTimeMillis(),
-                                provider = BigPlaylistOfflineStore.ORIGIN_PC,
-                                providerId = pcTrack.id,
-                            ),
-                        )
-                    }
-                    val config = PcPreferences.read(app)
-                    if (config != null) {
-                        _uiState.update { it.copy(pcDownloading = it.pcDownloading + pcTrack.id) }
-                        try {
-                            val saved = withContext(Dispatchers.IO) { PcSync.download(app, config, pcTrack) }
-                            _uiState.update { state ->
-                                state.copy(pcTracks = state.pcTracks.map { if (it.id == saved.id) saved else it })
-                            }
-                            saved.offlinePath?.let { path ->
-                                if (File(path).let { it.isFile && it.length() > 0L }) {
-                                    return OfflineAudioResolution.Found(
-                                        OfflineAudio(
-                                            songKey = song.key,
-                                            uri = Uri.fromFile(File(path)).toString(),
-                                            origin = BigPlaylistOfflineStore.ORIGIN_PC,
-                                            bytes = File(path).length(),
-                                            savedAt = System.currentTimeMillis(),
-                                            provider = BigPlaylistOfflineStore.ORIGIN_PC,
-                                            providerId = saved.id,
-                                        ),
-                                    )
-                                }
-                            }
-                        } finally {
-                            _uiState.update { it.copy(pcDownloading = it.pcDownloading - pcTrack.id) }
-                        }
-                    }
+            }
+            WorkInfo.State.SUCCEEDED -> finishDownloadJob(
+                job,
+                info.outputData.getString(BigPlaylistDownloadWorker.KEY_RESULT_MESSAGE) ?: "离线保存完成。",
+                error = false,
+            )
+            WorkInfo.State.FAILED -> finishDownloadJob(
+                job,
+                info.outputData.getString(BigPlaylistDownloadWorker.KEY_RESULT_MESSAGE) ?: "离线下载失败，请重试。",
+                error = true,
+            )
+            WorkInfo.State.CANCELLED -> finishDownloadJob(job, null, error = false, cancelled = true)
+        }
+    }
+
+    private fun finishDownloadJob(job: PendingDownloadJob, message: String?, error: Boolean, cancelled: Boolean = false) {
+        pendingDownloadJob = null
+        bigPlaylistScans.remove(job.playlist.id)
+        viewModelScope.launch {
+            val offline = withContext(Dispatchers.IO) { BigPlaylistOfflineStore.list(app) }
+            val pcTracks = withContext(Dispatchers.IO) { repository.cachedRemoteTracks() }
+            withContext(Dispatchers.IO) { BigPlaylistDownloadJobStore.clear(app) }
+            val saved = offline.firstOrNull { it.playlist.id == job.playlist.id }
+            val finalMessage = when {
+                cancelled -> if (saved == null) {
+                    "已取消离线下载排队，没有保存任何音频。"
+                } else {
+                    "已暂停离线下载：已保存 ${saved.offlineSongCount}/${job.playlist.songs.size} 首，点“继续离线下载”可接着下。"
                 }
-                when (candidate.provider) {
-                    "netease" -> {
-                        val stream = withContext(Dispatchers.IO) { NeteaseClient.resolveSong(app, candidate.id) }
-                        if (stream.trialOnly) throw IllegalStateException("平台只返回试听片段")
-                        val downloaded = withContext(Dispatchers.IO) {
-                            BigPlaylistOfflineStore.downloadAudio(
-                                app,
-                                playlistId,
-                                song.key,
-                                stream.url,
-                                NeteaseClient.requestHeaders(app),
-                            )
-                        }
-                        return OfflineAudioResolution.Found(
-                            OfflineAudio(
-                                songKey = song.key,
-                                uri = downloaded.uri,
-                                origin = BigPlaylistOfflineStore.ORIGIN_NETEASE,
-                                bytes = downloaded.bytes,
-                                savedAt = System.currentTimeMillis(),
-                                provider = "netease",
-                                providerId = candidate.id,
-                            ),
-                        )
-                    }
-                    "qq" -> {
-                        val mid = QqMusicClient.songMidFromExternalUrl(candidate.externalUrl)
-                            ?: throw IllegalStateException("QQ 歌曲链接里缺少 songmid")
-                        val stream = withContext(Dispatchers.IO) {
-                            QqMusicClient.resolveSong(mid, QqSessionStore.read(app))
-                        }
-                        val downloaded = withContext(Dispatchers.IO) {
-                            BigPlaylistOfflineStore.downloadAudio(
-                                app,
-                                playlistId,
-                                song.key,
-                                stream.url,
-                                mapOf(
-                                    "User-Agent" to "Mozilla/5.0",
-                                    "Referer" to "https://y.qq.com/",
-                                ),
-                            )
-                        }
-                        return OfflineAudioResolution.Found(
-                            OfflineAudio(
-                                songKey = song.key,
-                                uri = downloaded.uri,
-                                origin = BigPlaylistOfflineStore.ORIGIN_QQ,
-                                bytes = downloaded.bytes,
-                                savedAt = System.currentTimeMillis(),
-                                provider = "qq",
-                                providerId = candidate.id,
-                            ),
-                        )
-                    }
-                    else -> throw IllegalStateException("暂不支持这个音乐平台的离线下载")
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                val platform = when (candidate.provider) {
-                    "qq" -> "QQ 音乐"
-                    "netease" -> "网易云音乐"
-                    else -> candidate.provider
-                }
-                errors += "$platform：${error.message ?: "下载失败"}"
+                error -> message ?: "离线下载失败，请重试。"
+                else -> message ?: "离线保存完成。"
+            }
+            _uiState.update { state ->
+                state.copy(
+                    offlineBigPlaylists = offline,
+                    pcTracks = pcTracks,
+                    bigPlaylists = if (state.bigPlaylistsFromCacheOnly) {
+                        mergeBigPlaylistSummaries(emptyList(), offline)
+                    } else {
+                        state.bigPlaylists
+                    },
+                    bigPlaylistDownloadProgress = null,
+                    bigPlaylistError = if (error) finalMessage else null,
+                    bigPlaylistMessage = if (!error) finalMessage else state.bigPlaylistMessage,
+                )
             }
         }
-        return OfflineAudioResolution.Missing(errors.distinct().joinToString("；").take(300).ifBlank { "没有可用的完整音频来源" })
     }
 
     /**
-     * Save a complete offline copy of the opened playlist. Existing usable
-     * files make this resumable and cheap; unavailable platform tracks are
-     * reported instead of being counted as downloaded.
+     * Queue a foreground WorkManager job. Wi-Fi-only is the default; the UI
+     * asks for explicit consent before passing allowMetered=true. A job held
+     * for Wi-Fi stays in the queue and becomes visible to the user immediately.
      */
-    fun downloadBigPlaylistOffline() {
+    fun downloadBigPlaylistOffline(allowMetered: Boolean = false) {
         val stateBefore = _uiState.value
         val detail = stateBefore.bigPlaylistDetail ?: return
         if (detail.songs.isEmpty()) return
-        if (stateBefore.bigPlaylistDownloadProgress != null || stateBefore.bigPlaylistBusy) return
-        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
-            val total = detail.songs.size
-            val audio = LinkedHashMap<String, OfflineAudio>()
-            val failures = LinkedHashMap<String, String>()
-            var processed = 0
-            val existing = stateBefore.offlineBigPlaylists.firstOrNull { it.playlist.id == detail.id }
-            existing?.audio?.forEach { (key, saved) ->
-                val stillInPlaylist = detail.songs.any { it.key == key }
-                if (stillInPlaylist && BigPlaylistOfflineStore.isUriUsable(app, saved.uri)) audio[key] = saved
+        if (pendingDownloadJob != null || stateBefore.bigPlaylistDownloadProgress != null || stateBefore.bigPlaylistBusy) return
+        if (app.filesDir.usableSpace < MIN_BIG_PLAYLIST_FREE_BYTES) {
+            _uiState.update {
+                it.copy(bigPlaylistError = "手机剩余空间不足 200 MB，请先清理空间或删除不需要的离线歌单。")
             }
-            var latest = OfflineBigPlaylist(detail, audio.toMap(), emptyMap(), System.currentTimeMillis())
+            return
+        }
+        val request = BigPlaylistDownloadWorker.buildRequest(allowMetered)
+        val job = PendingDownloadJob(request.id.toString(), detail, allowMetered, System.currentTimeMillis())
+        pendingDownloadJob = job
+        bigPlaylistScans.remove(detail.id)
+        _uiState.update {
+            it.copy(
+                bigPlaylistDownloadProgress = pendingDownloadProgress(job, stateBefore.offlineBigPlaylists),
+                bigPlaylistError = null,
+                bigPlaylistMessage = null,
+            )
+        }
+        viewModelScope.launch {
             try {
-                latest = withContext(Dispatchers.IO) {
-                    BigPlaylistOfflineStore.save(app, latest).also { BigPlaylistOfflineStore.cleanup(app, it) }
-                }
-                publishOfflinePackage(latest)
-                bigPlaylistScans.remove(detail.id)
-                _uiState.update {
-                    it.copy(
-                        bigPlaylistBusy = false,
-                        bigPlaylistError = null,
-                        bigPlaylistMessage = null,
-                        bigPlaylistDownloadProgress = BigPlaylistDownloadProgress(
-                            playlistId = detail.id,
-                            playlistName = detail.name,
-                            processed = 0,
-                            total = total,
-                            available = audio.size,
-                            bytes = audio.values.sumOf { saved -> saved.bytes },
-                        ),
-                    )
-                }
-                for ((index, song) in detail.songs.withIndex()) {
-                    ensureActive()
-                    val saved = audio[song.key]
-                    if (saved == null) {
-                        _uiState.update { state ->
-                            state.copy(
-                                bigPlaylistDownloadProgress = BigPlaylistDownloadProgress(
-                                    playlistId = detail.id,
-                                    playlistName = detail.name,
-                                    processed = index,
-                                    total = total,
-                                    available = audio.size,
-                                    bytes = audio.values.sumOf { it.bytes },
-                                    currentTitle = song.title,
-                                ),
-                            )
-                        }
-                        when (val result = resolveOfflineAudio(detail.id, song)) {
-                            is OfflineAudioResolution.Found -> {
-                                audio[song.key] = result.audio
-                                failures.remove(song.key)
-                            }
-                            is OfflineAudioResolution.Missing -> failures[song.key] = result.reason
-                        }
-                        latest = OfflineBigPlaylist(detail, audio.toMap(), failures.toMap(), System.currentTimeMillis())
-                        latest = withContext(Dispatchers.IO) {
-                            BigPlaylistOfflineStore.save(app, latest).also { BigPlaylistOfflineStore.cleanup(app, it) }
-                        }
-                        publishOfflinePackage(latest)
-                    }
-                    processed = index + 1
-                    _uiState.update { state ->
-                        state.copy(
-                            bigPlaylistDownloadProgress = BigPlaylistDownloadProgress(
-                                playlistId = detail.id,
-                                playlistName = detail.name,
-                                processed = processed,
-                                total = total,
-                                available = audio.size,
-                                bytes = audio.values.sumOf { it.bytes },
-                                currentTitle = song.title,
-                            ),
-                        )
-                    }
-                }
-                bigPlaylistScans.remove(detail.id)
-                val phoneCount = audio.values.count { it.origin == BigPlaylistOfflineStore.ORIGIN_PHONE }
-                val pcCount = audio.values.count { it.origin == BigPlaylistOfflineStore.ORIGIN_PC }
-                val downloadCount = audio.size - phoneCount - pcCount
-                val originText = buildList {
-                    if (phoneCount > 0) add("手机已有 $phoneCount")
-                    if (pcCount > 0) add("PC 离线 $pcCount")
-                    if (downloadCount > 0) add("在线下载 $downloadCount")
-                }.joinToString("、").ifEmpty { "无" }
-                val missing = total - audio.size
-                val failedHint = if (missing > 0) {
-                    val names = detail.songs.filter { it.key in failures }.take(3).joinToString("、") { "《${it.title}》" }
-                    "还有 $missing 首暂时无法离线（$originText）。${if (names.isNotEmpty()) "例如 $names；" else ""}可稍后点“继续离线下载”重试。"
-                } else {
-                    "整张已离线保存，可离开 PC 和 Wi‑Fi 播放。"
-                }
-                _uiState.update {
-                    it.copy(
-                        bigPlaylistMessage = "离线保存 ${audio.size}/$total 首（$originText）。$failedHint",
-                    )
-                }
-            } catch (cancelled: CancellationException) {
-                _uiState.update {
-                    it.copy(
-                        bigPlaylistDownloadProgress = null,
-                        bigPlaylistMessage = "已暂停离线下载：已保存 ${audio.size}/$total 首，点“继续离线下载”可接着下。",
-                    )
-                }
-                throw cancelled
+                withContext(Dispatchers.IO) { BigPlaylistDownloadJobStore.save(app, job) }
+                WorkManager.getInstance(app).enqueueUniqueWork(
+                    BigPlaylistDownloadWorker.UNIQUE_WORK_NAME,
+                    androidx.work.ExistingWorkPolicy.REPLACE,
+                    request,
+                )
             } catch (error: Exception) {
+                if (pendingDownloadJob?.workId == job.workId) pendingDownloadJob = null
+                withContext(Dispatchers.IO) { runCatching { BigPlaylistDownloadJobStore.clear(app) } }
                 _uiState.update {
                     it.copy(
                         bigPlaylistDownloadProgress = null,
-                        bigPlaylistError = "离线下载中断：${error.message ?: "未知错误"}（已保存的歌曲会保留）",
+                        bigPlaylistError = "无法启动离线下载：${error.message ?: "未知错误"}",
                     )
                 }
-            } finally {
-                _uiState.update { it.copy(bigPlaylistDownloadProgress = null) }
-                bigPlaylistDownloadJob = null
             }
         }
-        bigPlaylistDownloadJob = job
-        job.start()
     }
 
     fun cancelBigPlaylistDownload() {
-        bigPlaylistDownloadJob?.cancel()
+        WorkManager.getInstance(app).cancelUniqueWork(BigPlaylistDownloadWorker.UNIQUE_WORK_NAME)
+    }
+
+    private fun bindingOfflineAudio(binding: AudioBinding, state: LibraryUiState, song: BigPlaylistSong): OfflineAudio? {
+        return when (binding.source) {
+            AudioBindingSource.PHONE -> {
+                val track = state.tracks.firstOrNull { it.mediaId.toString() == binding.mediaId } ?: return null
+                if (!BigPlaylistOfflineStore.isUriUsable(app, track.uri)) return null
+                OfflineAudio(
+                    songKey = song.key,
+                    uri = track.uri,
+                    origin = BigPlaylistOfflineStore.ORIGIN_PHONE,
+                    bytes = track.sizeBytes,
+                    savedAt = System.currentTimeMillis(),
+                    provider = BigPlaylistOfflineStore.ORIGIN_PHONE,
+                    providerId = track.mediaId.toString(),
+                )
+            }
+            AudioBindingSource.PC -> {
+                val track = state.pcTracks.firstOrNull { it.id == binding.mediaId } ?: return null
+                val path = track.offlinePath?.takeIf { File(it).let { file -> file.isFile && file.length() > 0L } } ?: return null
+                OfflineAudio(
+                    songKey = song.key,
+                    uri = Uri.fromFile(File(path)).toString(),
+                    origin = BigPlaylistOfflineStore.ORIGIN_PC,
+                    bytes = File(path).length(),
+                    savedAt = System.currentTimeMillis(),
+                    provider = BigPlaylistOfflineStore.ORIGIN_PC,
+                    providerId = track.id,
+                )
+            }
+        }
+    }
+
+    /**
+     * Explicitly bind one playlist row to a phone-local track or a PC library
+     * track. Binding invalidates the scan cache; any old offline copy for the
+     * row is dropped so the next download/playback really uses the new choice.
+     */
+    fun bindBigPlaylistSong(song: BigPlaylistSong, binding: AudioBinding?) {
+        val state = _uiState.value
+        val detail = state.bigPlaylistDetail ?: return
+        if (state.bigPlaylistBusy || pendingDownloadJob != null || state.bigPlaylistDownloadProgress != null) {
+            _uiState.update { it.copy(bigPlaylistError = "请先等待离线下载结束或暂停下载，再修改绑定。") }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                BigPlaylistBindingStore.setBinding(app, detail.id, song.key, binding)
+                val bindings = state.bigPlaylistBindings.toMutableMap()
+                if (binding == null) bindings.remove(song.key) else bindings[song.key] = binding
+                val existing = state.offlineBigPlaylists.firstOrNull { it.playlist.id == detail.id }
+                val added = binding?.let { bindingOfflineAudio(it, state, song) }
+                var message: String
+                if (binding == null) {
+                    message = "已解除《${song.title}》的手动绑定，下次播放或离线下载会恢复自动匹配。"
+                } else {
+                    val sourceName = if (binding.source == AudioBindingSource.PHONE) "手机本机" else "PC 主库"
+                    val label = when (binding.source) {
+                        AudioBindingSource.PHONE -> state.tracks.firstOrNull { it.mediaId.toString() == binding.mediaId }?.title
+                        AudioBindingSource.PC -> state.pcTracks.firstOrNull { it.id == binding.mediaId }?.title
+                    } ?: song.title
+                    message = if (added != null) {
+                        "已将《${song.title}》手动绑定到$sourceName《$label》，并计入离线可用。"
+                    } else {
+                        "已将《${song.title}》手动绑定到$sourceName《$label》。点“继续离线下载”后会用这个来源保存音频。"
+                    }
+                }
+                if (existing != null) {
+                    val audio = existing.audio.toMutableMap()
+                    val failures = existing.failures.toMutableMap()
+                    audio.remove(song.key)
+                    failures.remove(song.key)
+                    if (added != null) {
+                        audio[song.key] = added
+                    } else {
+                        failures[song.key] = if (binding == null) {
+                            "已解除手动绑定，继续离线下载时会恢复自动匹配。"
+                        } else {
+                            "已手动指定来源，继续离线下载时会从所选来源获取音频。"
+                        }
+                    }
+                    val updated = existing.copy(
+                        playlist = detail,
+                        audio = audio,
+                        failures = failures,
+                        savedAt = System.currentTimeMillis(),
+                    )
+                    val saved = withContext(Dispatchers.IO) {
+                        BigPlaylistOfflineStore.save(app, updated).also { BigPlaylistOfflineStore.cleanup(app, it) }
+                    }
+                    publishOfflinePackage(saved)
+                } else if (added != null) {
+                    val created = OfflineBigPlaylist(detail, mapOf(song.key to added), emptyMap(), System.currentTimeMillis())
+                    val saved = withContext(Dispatchers.IO) {
+                        BigPlaylistOfflineStore.save(app, created).also { BigPlaylistOfflineStore.cleanup(app, it) }
+                    }
+                    publishOfflinePackage(saved)
+                }
+                bigPlaylistScans.remove(detail.id)
+                _uiState.update {
+                    it.copy(
+                        bigPlaylistBindings = bindings,
+                        bigPlaylistError = null,
+                        bigPlaylistMessage = message,
+                    )
+                }
+            } catch (error: Exception) {
+                _uiState.update {
+                    it.copy(bigPlaylistError = "保存手动绑定失败：${error.message ?: "未知错误"}")
+                }
+            }
+        }
     }
 
     fun deleteBigPlaylistOffline() {
@@ -1756,6 +1852,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { playbackController()?.applyPlaybackMode(mode) }
     }
 
+    fun seekToPosition(positionMs: Long) {
+        viewModelScope.launch {
+            val active = playbackController() ?: return@launch
+            val duration = active.duration.takeIf { it > 0L } ?: _uiState.value.playbackDurationMs
+            val target = positionMs.coerceAtLeast(0L).let { if (duration > 0L) it.coerceAtMost(duration) else it }
+            active.seekTo(target)
+            _uiState.update { it.copy(playbackPositionMs = target) }
+        }
+    }
+
+    fun selectPlaybackQueueItem(index: Int) {
+        val state = _uiState.value
+        if (index !in state.playbackQueue.indices) return
+        viewModelScope.launch {
+            val active = playbackController() ?: return@launch
+            if (index >= active.mediaItemCount) return@launch
+            active.seekToDefaultPosition(index)
+            if (!active.isPlaying) active.play()
+            _uiState.update { it.copy(playbackQueueIndex = index, nowPlaying = state.playbackQueue.getOrNull(index) ?: it.nowPlaying) }
+        }
+    }
+
+    fun setSleepTimer(option: SleepTimerOption) {
+        val now = System.currentTimeMillis()
+        sleepTimerDeadlineMs = option.durationMs?.let { now + it }
+        _uiState.update {
+            it.copy(
+                sleepTimerOption = option,
+                sleepTimerRemainingMs = option.durationMs,
+            )
+        }
+    }
+
     fun togglePlayback() {
         viewModelScope.launch {
             val active = playbackController() ?: return@launch
@@ -1777,6 +1906,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        downloadWorkInfos.removeObserver(downloadWorkObserver)
         MediaController.releaseFuture(controllerFuture)
         controller = null
         super.onCleared()

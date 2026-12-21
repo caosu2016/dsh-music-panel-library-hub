@@ -37,4 +37,13 @@ class PlaybackModeTest {
         assertEquals(Player.REPEAT_MODE_ALL, shuffle.repeatMode)
         assertTrue(shuffle.shuffleEnabled)
     }
+
+    @Test
+    fun sleepTimerOptionsHaveExpectedDurations() {
+        assertEquals(15L * 60 * 1000, SleepTimerOption.MIN_15.durationMs)
+        assertEquals(30L * 60 * 1000, SleepTimerOption.MIN_30.durationMs)
+        assertEquals(60L * 60 * 1000, SleepTimerOption.MIN_60.durationMs)
+        assertEquals(null, SleepTimerOption.OFF.durationMs)
+        assertEquals(null, SleepTimerOption.END_OF_TRACK.durationMs)
+    }
 }

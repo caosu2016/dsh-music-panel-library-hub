@@ -33,6 +33,14 @@ object PlaybackModeStore {
     }
 }
 
+enum class SleepTimerOption(val label: String, val durationMs: Long? = null) {
+    OFF("关闭"),
+    MIN_15("15 分钟后", 15L * 60 * 1000),
+    MIN_30("30 分钟后", 30L * 60 * 1000),
+    MIN_60("60 分钟后", 60L * 60 * 1000),
+    END_OF_TRACK("播完当前曲"),
+}
+
 internal data class PlaybackModeConfig(val repeatMode: Int, val shuffleEnabled: Boolean)
 
 internal fun PlaybackMode.media3Config(): PlaybackModeConfig = when (this) {

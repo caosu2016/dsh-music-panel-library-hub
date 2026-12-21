@@ -51,22 +51,6 @@ private fun providerLabel(provider: String): String = when (provider) {
     else -> provider
 }
 
-private fun normalized(value: String): String = value.lowercase().filter { it.isLetterOrDigit() }
-
-private fun mediaKey(value: String): String = normalized(value)
-
-/** Match a remote catalogue entry to a playable file in the local PC library. */
-internal fun matchPcTrack(song: OnlineSong, tracks: List<PcTrack>): PcTrack? {
-    val title = mediaKey(song.title)
-    if (title.isEmpty()) return null
-    val artists = song.artist.split('/', '、', ';', '&').map(::normalized).filter { it.length > 1 }
-    return tracks.firstOrNull { track ->
-        if (mediaKey(track.title) != title) return@firstOrNull false
-        val localArtist = normalized(track.artist)
-        localArtist.isNotEmpty() && (localArtist in artists || artists.any { it.contains(localArtist, true) || localArtist.contains(it, true) })
-    }
-}
-
 @Composable
 internal fun OnlinePlaylistTab(
     state: LibraryUiState,

@@ -91,7 +91,7 @@ object BigPlaylistOfflineStore {
         val directory = metadataDirectory(context)
         if (!directory.isDirectory) return emptyList()
         return directory.listFiles()
-            ?.filter { it.isFile && it.name.endsWith(".json") }
+            ?.filter { it.isFile && it.name.endsWith(".json") && it.name != "download-job.json" }
             ?.mapNotNull { file -> runCatching { decode(file.readText(Charsets.UTF_8)) }.getOrNull() }
             ?.map { saved ->
                 if (!verifyAudio) saved
@@ -249,24 +249,6 @@ object BigPlaylistOfflineStore {
     }
 
     private fun encode(offline: OfflineBigPlaylist): JSONObject {
-        val playlist = offline.playlist
-        val songs = JSONArray()
-        for (song in playlist.songs) {
-            val row = JSONObject()
-                .put("key", song.key)
-                .put("provider", song.provider)
-                .put("id", song.id)
-                .put("title", song.title)
-                .put("artist", song.artist)
-                .put("album", song.album)
-                .put("durationMs", song.durationMs)
-                .put("coverUrl", song.coverUrl)
-                .put("externalUrl", song.externalUrl)
-            val alternates = JSONArray()
-            for (alternate in song.alternates) alternates.put(encodeOnlineSong(alternate))
-            row.put("alternates", alternates)
-            songs.put(row)
-        }
         val audio = JSONArray()
         for (entry in offline.audio.values.sortedBy { it.songKey }) {
             audio.put(
@@ -285,16 +267,34 @@ object BigPlaylistOfflineStore {
         return JSONObject()
             .put("version", INDEX_VERSION)
             .put("savedAt", offline.savedAt)
-            .put(
-                "playlist",
-                JSONObject()
-                    .put("id", playlist.id)
-                    .put("name", playlist.name)
-                    .put("updatedAt", playlist.updatedAt)
-                    .put("songs", songs),
-            )
+            .put("playlist", encodePlaylist(offline.playlist))
             .put("audio", audio)
             .put("failures", failures)
+    }
+
+    internal fun encodePlaylist(playlist: BigPlaylist): JSONObject {
+        val songs = JSONArray()
+        for (song in playlist.songs) {
+            val row = JSONObject()
+                .put("key", song.key)
+                .put("provider", song.provider)
+                .put("id", song.id)
+                .put("title", song.title)
+                .put("artist", song.artist)
+                .put("album", song.album)
+                .put("durationMs", song.durationMs)
+                .put("coverUrl", song.coverUrl)
+                .put("externalUrl", song.externalUrl)
+            val alternates = JSONArray()
+            for (alternate in song.alternates) alternates.put(encodeOnlineSong(alternate))
+            row.put("alternates", alternates)
+            songs.put(row)
+        }
+        return JSONObject()
+            .put("id", playlist.id)
+            .put("name", playlist.name)
+            .put("updatedAt", playlist.updatedAt)
+            .put("songs", songs)
     }
 
     private fun encodeOnlineSong(song: OnlineSong): JSONObject = JSONObject()
@@ -309,7 +309,16 @@ object BigPlaylistOfflineStore {
 
     private fun decode(text: String): OfflineBigPlaylist {
         val root = JSONObject(text)
-        val playlistRow = root.optJSONObject("playlist") ?: throw IOException("离线索引缺少歌单")
+        val playlist = decodePlaylist(root.optJSONObject("playlist") ?: throw IOException("离线索引缺少歌单"))
+        return OfflineBigPlaylist(
+            playlist = playlist,
+            audio = decodeAudio(root, playlist),
+            failures = decodeFailures(root),
+            savedAt = root.optLong("savedAt"),
+        )
+    }
+
+    internal fun decodePlaylist(playlistRow: JSONObject): BigPlaylist {
         val songs = ArrayList<BigPlaylistSong>()
         val songRows = playlistRow.optJSONArray("songs") ?: JSONArray()
         for (index in 0 until songRows.length()) {
@@ -343,13 +352,17 @@ object BigPlaylistOfflineStore {
             updatedAt = playlistRow.optLong("updatedAt"),
         )
         if (playlist.id.isBlank()) throw IOException("离线索引缺少歌单 ID")
+        return playlist
+    }
+
+    private fun decodeAudio(root: JSONObject, playlist: BigPlaylist): Map<String, OfflineAudio> {
         val audio = LinkedHashMap<String, OfflineAudio>()
         val audioRows = root.optJSONArray("audio") ?: JSONArray()
         for (index in 0 until audioRows.length()) {
             val row = audioRows.optJSONObject(index) ?: continue
             val key = row.optString("songKey")
             val uri = row.optString("uri")
-            if (key.isBlank() || uri.isBlank() || songs.none { it.key == key }) continue
+            if (key.isBlank() || uri.isBlank() || playlist.songs.none { it.key == key }) continue
             audio[key] = OfflineAudio(
                 songKey = key,
                 uri = uri,
@@ -360,17 +373,16 @@ object BigPlaylistOfflineStore {
                 providerId = row.optString("providerId"),
             )
         }
+        return audio
+    }
+
+    private fun decodeFailures(root: JSONObject): Map<String, String> {
         val failures = LinkedHashMap<String, String>()
         val failureRows = root.optJSONObject("failures")
         if (failureRows != null) {
             for (key in failureRows.keys()) failures[key] = failureRows.optString(key)
         }
-        return OfflineBigPlaylist(
-            playlist = playlist,
-            audio = audio,
-            failures = failures,
-            savedAt = root.optLong("savedAt"),
-        )
+        return failures
     }
 
     private fun decodeOnlineSong(row: JSONObject, provider: String, id: String): OnlineSong = OnlineSong(

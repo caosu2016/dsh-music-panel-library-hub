@@ -1,5 +1,6 @@
 package com.breezeshaw.musiclibrary
 
+import android.net.ConnectivityManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,34 +10,47 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.breezeshaw.musiclibrary.data.AudioBinding
+import com.breezeshaw.musiclibrary.data.AudioBindingSource
 import com.breezeshaw.musiclibrary.data.BigPlaylistSong
 import com.breezeshaw.musiclibrary.data.BigPlaylistSummary
 import com.breezeshaw.musiclibrary.data.OfflineBigPlaylist
+import com.breezeshaw.musiclibrary.data.PcTrack
+import com.breezeshaw.musiclibrary.data.Track
 
 @Composable
 internal fun BigPlaylistTab(
@@ -46,10 +60,11 @@ internal fun BigPlaylistTab(
     onClose: () -> Unit,
     onRemoveSong: (BigPlaylistSong) -> Unit,
     onPlay: (String?) -> Unit,
-    onDownload: () -> Unit,
+    onDownload: (Boolean) -> Unit,
     onCancelDownload: () -> Unit,
     onRescan: () -> Unit,
     onDeleteOffline: () -> Unit,
+    onBindSong: (BigPlaylistSong, AudioBinding?) -> Unit,
 ) {
     val detail = state.bigPlaylistDetail
     if (detail != null) {
@@ -62,6 +77,7 @@ internal fun BigPlaylistTab(
             onCancelDownload = onCancelDownload,
             onRescan = onRescan,
             onDeleteOffline = onDeleteOffline,
+            onBindSong = onBindSong,
         )
         return
     }
@@ -90,6 +106,19 @@ internal fun BigPlaylistTab(
                 )
             }
             return
+        }
+        val totalDownloadedBytes = state.offlineBigPlaylists
+            .flatMap { it.audio.values }
+            .filter { it.origin == com.breezeshaw.musiclibrary.data.BigPlaylistOfflineStore.ORIGIN_NETEASE ||
+                it.origin == com.breezeshaw.musiclibrary.data.BigPlaylistOfflineStore.ORIGIN_QQ }
+            .sumOf { it.bytes }
+        if (totalDownloadedBytes > 0L) {
+            Text(
+                "已下载离线音频约 ${formatOfflineBytes(totalDownloadedBytes)}；进入歌单可删除离线文件释放空间。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
         }
         if (state.bigPlaylistLoading && state.bigPlaylists.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -142,7 +171,7 @@ private fun BigPlaylistRow(
         when {
             sameVersion && saved.isComplete -> "已离线保存 · ${playlist.songCount} 首"
             sameVersion -> "离线可用 ${saved.offlineSongCount}/${playlist.songCount} 首"
-            else -> "有旧版离线包 · ${saved.audio.size} 首"
+            else -> "有更新 · 旧离线包 ${saved.audio.size} 首"
         }
     }
     Surface(
@@ -162,7 +191,7 @@ private fun BigPlaylistRow(
                 }
                 download?.let {
                     Text(
-                        "正在离线下载 ${it.processed}/${it.total} 首",
+                        if (it.waitingForNetwork) "等待 Wi‑Fi 后开始离线下载" else "正在离线下载 ${it.processed}/${it.total} 首",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -179,12 +208,14 @@ private fun BigPlaylistDetailView(
     onClose: () -> Unit,
     onRemoveSong: (BigPlaylistSong) -> Unit,
     onPlay: (String?) -> Unit,
-    onDownload: () -> Unit,
+    onDownload: (Boolean) -> Unit,
     onCancelDownload: () -> Unit,
     onRescan: () -> Unit,
     onDeleteOffline: () -> Unit,
+    onBindSong: (BigPlaylistSong, AudioBinding?) -> Unit,
 ) {
     val detail = state.bigPlaylistDetail ?: return
+    val context = LocalContext.current
     val offline = state.offlineBigPlaylists.firstOrNull { it.playlist.id == detail.id }
     val progress = state.bigPlaylistDownloadProgress?.takeIf { it.playlistId == detail.id }
     val otherDownload = state.bigPlaylistDownloadProgress?.takeIf { it.playlistId != detail.id }
@@ -205,14 +236,44 @@ private fun BigPlaylistDetailView(
     } else {
         emptyList()
     }
+    var query by rememberSaveable(detail.id) { mutableStateOf("") }
+    var filter by rememberSaveable(detail.id) { mutableIntStateOf(0) }
     var confirmDelete by remember(detail.id) { mutableStateOf(false) }
+    var askAboutMetered by remember(detail.id) { mutableStateOf(false) }
+    var bindingTarget by remember(detail.id) { mutableStateOf<BigPlaylistSong?>(null) }
+
+    val filteredSongs = remember(detail.songs, offline, query, filter) {
+        val needle = query.trim()
+        detail.songs.filterIndexed { _, song ->
+            val songOffline = offline?.audio?.containsKey(song.key) == true
+            val passesFilter = when (filter) {
+                1 -> !songOffline
+                2 -> songOffline
+                else -> true
+            }
+            val passesQuery = needle.isEmpty() ||
+                song.title.contains(needle, ignoreCase = true) ||
+                song.artist.contains(needle, ignoreCase = true) ||
+                song.album.contains(needle, ignoreCase = true)
+            passesFilter && passesQuery
+        }
+    }
+
+    fun requestDownload() {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val metered = try {
+            connectivity?.isActiveNetworkMetered ?: false
+        } catch (_: Exception) {
+            false
+        }
+        if (metered) askAboutMetered = true else onDownload(false)
+    }
+
     if (confirmDelete && offline != null) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("删除离线文件？") },
-            text = {
-                Text("将从手机删除“${detail.name}”的离线目录和已下载音频。PC 端歌单和手机本机原有音乐不会删除。")
-            },
+            text = { Text("将从手机删除“${detail.name}”的离线目录和已下载音频。PC 端歌单和手机本机原有音乐不会删除。") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
@@ -222,158 +283,442 @@ private fun BigPlaylistDetailView(
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } },
         )
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(onClick = onClose) { Text("← 返回") }
-            Column(Modifier.weight(1f)) {
-                Text(detail.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    "${detail.songs.size} 首 · " + when {
-                        offline == null -> "未离线保存"
-                        snapshotOutdated -> "离线可用 $offlineAvailable/${detail.songs.size} 首（旧版歌单）"
-                        else -> "离线可用 $offlineAvailable/${detail.songs.size} 首"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Text(
-            "离线保存只收录能取得完整音频的歌曲；保存后离开 PC 和 Wi‑Fi 仍可播放这部分的离线文件。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+    if (askAboutMetered) {
+        AlertDialog(
+            onDismissRequest = { askAboutMetered = false },
+            title = { Text("当前正在使用移动网络") },
+            text = {
+                Text("整张歌单可能占用较多流量。选择“仅 Wi‑Fi 下载”后任务会排队，连接 Wi‑Fi 时自动开始；也可以只在本次使用移动网络。")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    askAboutMetered = false
+                    onDownload(false)
+                }) { Text("仅 Wi‑Fi 下载") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    askAboutMetered = false
+                    onDownload(true)
+                }) { Text("本次用流量") }
+            },
         )
-        Spacer(Modifier.height(6.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = { onPlay(null) }, enabled = controlsEnabled) {
-                Text(if (state.bigPlaylistBusy) "正在准备…" else "播放大歌单")
-            }
-            Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = onDownload, enabled = downloadEnabled) { Text(downloadLabel) }
-        }
-        if (progress != null) {
-            LinearProgressIndicator(
-                progress = { if (progress.total > 0) progress.processed.toFloat() / progress.total else 0f },
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text(
-                        if (progress.currentTitle.isBlank()) "正在准备离线下载…" else "正在处理 ${progress.processed}/${progress.total}：${progress.currentTitle}",
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        "已离线 ${progress.available}/${progress.total} 首 · ${formatOfflineBytes(progress.bytes)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                TextButton(onClick = onCancelDownload) { Text("暂停下载") }
-            }
-        } else {
-            Spacer(Modifier.height(4.dp))
-            val offlineText = when {
-                offline == null -> "尚未离线保存。点“下载整张歌单”把歌单和音频存到手机；建议在 Wi‑Fi 下操作。"
-                snapshotOutdated && missing == 0 -> "歌单内容有更新，已保存音频仍可播放；点“更新离线歌单”同步目录与顺序。"
-                missing == 0 -> "离线保存完整：$offlineAvailable/${detail.songs.size} 首，可离开 PC 和 Wi‑Fi 播放。"
-                offlineAvailable > 0 -> "已离线保存 $offlineAvailable/${detail.songs.size} 首；还有 $missing 首未取得完整音频，可稍后继续重试。"
-                else -> "已保存歌单目录，但还没有可离线播放的音频。请检查网络、登录状态或稍后重试。"
-            }
-            Text(
-                offlineText,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (missing == 0 && offline != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (failedTitles.isNotEmpty()) {
-                Text(
-                    "最近未完成：${failedTitles.joinToString("、")}" + if (detail.songs.count { it.key in (offline?.failures ?: emptyMap()) } > failedTitles.size) " 等" else "",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            otherDownload?.let {
-                Text("“${it.playlistName}”正在离线下载（${it.processed}/${it.total}），完成或暂停后可操作当前歌单。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "首次播放会扫描整张歌单，本次启动内复用结果；歌单更新、播放异常或 App 重启后会重新扫描。",
-                modifier = Modifier.weight(1f).padding(end = 4.dp),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            TextButton(onClick = onRescan, enabled = controlsEnabled) { Text("重新扫描") }
-            if (offline != null) {
-                TextButton(onClick = { confirmDelete = true }, enabled = controlsEnabled) { Text("删除离线文件") }
-            }
-        }
-        if (state.bigPlaylistDetailLoading) {
-            Text("正在检查 PC 端最新内容…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-        }
-        state.bigPlaylistError?.let { BigPlaylistMessage(it, error = true) }
-        state.bigPlaylistMessage?.let { BigPlaylistMessage(it) }
-        if (detail.songs.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("这个大歌单还是空的。请到在线歌单中逐首加入。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            return
-        }
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            itemsIndexed(detail.songs, key = { index, song -> "big:$index:${song.key}" }) { _, song ->
-                val songOffline = offline?.audio?.containsKey(song.key) == true
-                Surface(
+    }
+    bindingTarget?.let { song ->
+        ManualBindingDialog(
+            song = song,
+            current = state.bigPlaylistBindings[song.key],
+            localTracks = state.tracks,
+            pcTracks = state.pcTracks,
+            onDismiss = { bindingTarget = null },
+            onSelect = { binding ->
+                bindingTarget = null
+                onBindSong(song, binding)
+            },
+        )
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        item(key = "big-header-${detail.id}") {
+            Column {
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(song.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TextButton(onClick = onClose) { Text("← 返回") }
+                    Column(Modifier.weight(1f)) {
+                        Text(detail.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "${detail.songs.size} 首 · " + when {
+                                offline == null -> "未离线保存"
+                                snapshotOutdated -> "离线可用 $offlineAvailable/${detail.songs.size} 首（旧版歌单）"
+                                else -> "离线可用 $offlineAvailable/${detail.songs.size} 首"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Text(
+                    "离线保存只收录能取得完整音频的歌曲；保存后离开 PC 和 Wi‑Fi 仍可播放这部分的离线文件。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = { onPlay(null) }, enabled = controlsEnabled) {
+                        Text(if (state.bigPlaylistBusy) "正在准备…" else "播放大歌单")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = { requestDownload() },
+                        enabled = downloadEnabled,
+                    ) { Text(downloadLabel) }
+                }
+                if (progress != null) {
+                    LinearProgressIndicator(
+                        progress = { if (progress.total > 0) progress.processed.toFloat() / progress.total else 0f },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
-                                song.artist + if (song.album.isNotBlank()) " · ${song.album}" else "",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
+                                if (progress.waitingForNetwork) {
+                                    "已加入下载队列，等待 Wi‑Fi 后开始…"
+                                } else if (progress.currentTitle.isBlank()) {
+                                    "正在准备离线下载…"
+                                } else {
+                                    "正在处理 ${progress.processed}/${progress.total}：${progress.currentTitle}"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                (if (song.provider == "qq") "QQ 音乐" else "网易云音乐") + when {
-                                    songOffline -> " · 已离线"
-                                    offline != null -> " · 未离线"
-                                    else -> ""
-                                },
+                                "已离线 ${progress.available}/${progress.total} 首 · ${formatOfflineBytes(progress.bytes)}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (songOffline) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            if (song.alternates.isNotEmpty()) {
-                                Text(
-                                    "已合并另一平台备用源",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
                         }
-                        TextButton(onClick = { onPlay(song.key) }, enabled = controlsEnabled) { Text("播放") }
-                        TextButton(onClick = { onRemoveSong(song) }, enabled = controlsEnabled) { Text("移除") }
+                        TextButton(onClick = onCancelDownload) { Text(if (progress.waitingForNetwork) "取消排队" else "暂停下载") }
                     }
+                    if (progress.waitingForNetwork) {
+                        Text(
+                            "连上非计费 Wi‑Fi 后会自动继续；现在取消不会丢失已保存的歌曲。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    Spacer(Modifier.height(4.dp))
+                    val offlineText = when {
+                        offline == null -> "尚未离线保存。点“下载整张歌单”把歌单和音频存到手机；默认只使用 Wi‑Fi，使用移动网络前会先确认。"
+                        snapshotOutdated && missing == 0 -> "歌单内容有更新，已保存音频仍可播放；点“更新离线歌单”同步目录与顺序。"
+                        missing == 0 -> "离线保存完整：$offlineAvailable/${detail.songs.size} 首，可离开 PC 和 Wi‑Fi 播放。"
+                        offlineAvailable > 0 -> "已离线保存 $offlineAvailable/${detail.songs.size} 首；还有 $missing 首未取得完整音频，可稍后继续重试。"
+                        else -> "已保存歌单目录，但还没有可离线播放的音频。请检查网络、登录状态或稍后重试。"
+                    }
+                    Text(
+                        offlineText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (missing == 0 && offline != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (failedTitles.isNotEmpty()) {
+                        Text(
+                            "最近未完成：${failedTitles.joinToString("、")}" + if (detail.songs.count { it.key in (offline?.failures ?: emptyMap()) } > failedTitles.size) " 等" else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    otherDownload?.let {
+                        Text(
+                            "“${it.playlistName}”正在离线下载（${if (it.waitingForNetwork) "等待 Wi‑Fi" else "${it.processed}/${it.total}"}），完成或暂停后可操作当前歌单。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "首次播放会扫描整张歌单，本次启动内复用结果；歌单更新、播放异常或 App 重启后会重新扫描。",
+                        modifier = Modifier.weight(1f).padding(end = 4.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = onRescan, enabled = controlsEnabled) { Text("重新扫描") }
+                    if (offline != null) {
+                        TextButton(onClick = { confirmDelete = true }, enabled = controlsEnabled) { Text("删除离线文件") }
+                    }
+                }
+                if (state.bigPlaylistDetailLoading) {
+                    Text("正在检查 PC 端最新内容…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
+                state.bigPlaylistError?.let { BigPlaylistMessage(it, error = true) }
+                state.bigPlaylistMessage?.let { BigPlaylistMessage(it) }
+            }
+        }
+
+        if (detail.songs.isEmpty()) {
+            item {
+                Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
+                    Text("这个大歌单还是空的。请到在线歌单中逐首加入。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        } else {
+            item(key = "big-search-${detail.id}") {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    placeholder = { Text("搜索歌名、歌手或专辑") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                )
+            }
+            item(key = "big-filters-${detail.id}") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BigPlaylistFilterChip("全部 ${detail.songs.size}", filter == 0) { filter = 0 }
+                    BigPlaylistFilterChip("未离线 $missing", filter == 1) { filter = 1 }
+                    BigPlaylistFilterChip("已离线 $offlineAvailable", filter == 2) { filter = 2 }
+                }
+            }
+            item(key = "big-list-count-${detail.id}") {
+                Text(
+                    "显示 ${filteredSongs.size}/${detail.songs.size} 首",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (filteredSongs.isEmpty()) {
+                item(key = "big-no-results-${detail.id}") {
+                    Box(Modifier.fillMaxWidth().padding(top = 18.dp), contentAlignment = Alignment.Center) {
+                        Text("没有符合条件的歌曲", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else {
+                itemsIndexed(
+                    filteredSongs,
+                    key = { _, song -> "song:${song.key}" },
+                ) { _, song ->
+                    BigPlaylistSongRow(
+                        song = song,
+                        offline = offline,
+                        binding = state.bigPlaylistBindings[song.key],
+                        localTracks = state.tracks,
+                        pcTracks = state.pcTracks,
+                        controlsEnabled = controlsEnabled,
+                        onPlay = { onPlay(song.key) },
+                        onRemove = { onRemoveSong(song) },
+                        onBind = { bindingTarget = song },
+                    )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun BigPlaylistFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+    ) {
+        Text(
+            label,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun BigPlaylistSongRow(
+    song: BigPlaylistSong,
+    offline: OfflineBigPlaylist?,
+    binding: AudioBinding?,
+    localTracks: List<Track>,
+    pcTracks: List<PcTrack>,
+    controlsEnabled: Boolean,
+    onPlay: () -> Unit,
+    onRemove: () -> Unit,
+    onBind: () -> Unit,
+) {
+    val songOffline = offline?.audio?.containsKey(song.key) == true
+    val failure = offline?.failures?.get(song.key)
+    val bindingLabel = binding?.let { bindingDisplayName(it, localTracks, pcTracks) }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+    ) {
+        Column(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(song.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        song.artist + if (song.album.isNotBlank()) " · ${song.album}" else "",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        (if (song.provider == "qq") "QQ 音乐" else "网易云音乐") + when {
+                            songOffline -> " · 已离线"
+                            offline != null -> " · 未离线"
+                            else -> ""
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (songOffline) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (song.alternates.isNotEmpty()) {
+                        Text(
+                            "已合并另一平台备用源",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                TextButton(onClick = onPlay, enabled = controlsEnabled) { Text("播放") }
+                TextButton(onClick = onRemove, enabled = controlsEnabled) { Text("移除") }
+            }
+            if (!songOffline && offline != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        when {
+                            binding != null -> "已手动绑定“${bindingLabel ?: "不可用来源"}”，继续离线下载时会用它。"
+                            failure != null -> "未离线：$failure"
+                            else -> "未离线：没有可用的完整音频。"
+                        },
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (failure != null && binding == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    TextButton(onClick = onBind, enabled = controlsEnabled) { Text(if (binding == null) "手动绑定" else "换绑/解除") }
+                }
+            } else if (binding != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "已手动绑定：${bindingLabel ?: "来源不可用"}",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    TextButton(onClick = onBind, enabled = controlsEnabled) { Text("换绑/解除") }
+                }
+            }
+        }
+    }
+}
+
+private fun bindingDisplayName(
+    binding: AudioBinding,
+    localTracks: List<Track>,
+    pcTracks: List<PcTrack>,
+): String? = when (binding.source) {
+    AudioBindingSource.PHONE -> localTracks.firstOrNull { it.mediaId.toString() == binding.mediaId }
+        ?.let { "手机本机《${it.title}》" }
+    AudioBindingSource.PC -> pcTracks.firstOrNull { it.id == binding.mediaId }
+        ?.let { "PC 主库《${it.title}》" }
+}
+
+@Composable
+private fun ManualBindingDialog(
+    song: BigPlaylistSong,
+    current: AudioBinding?,
+    localTracks: List<Track>,
+    pcTracks: List<PcTrack>,
+    onDismiss: () -> Unit,
+    onSelect: (AudioBinding?) -> Unit,
+) {
+    var query by remember(song.key) { mutableStateOf(song.title) }
+    val localMatches = remember(query, localTracks) {
+        localTracks.filter { matchesBindingQuery(query, it.title, it.artist, it.album) }.take(30)
+    }
+    val pcMatches = remember(query, pcTracks) {
+        pcTracks.filter { matchesBindingQuery(query, it.title, it.artist, it.album) }.take(30)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("手动绑定音频") },
+        text = {
+            Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
+                Text(
+                    "为《${song.title}》选择实际对应的音频。手动绑定会覆盖自动匹配。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    singleLine = true,
+                    label = { Text("搜索本机或 PC 曲库") },
+                )
+                if (current != null) {
+                    Text(
+                        "当前绑定：${bindingDisplayName(current, localTracks, pcTracks) ?: "来源已不可用"}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    TextButton(onClick = { onSelect(null) }) { Text("解除绑定，恢复自动匹配") }
+                }
+                Text("手机本机（${localMatches.size}）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                if (localMatches.isEmpty()) {
+                    Text("没有匹配的本机音频。可以清空搜索查看全部本机歌曲。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                localMatches.forEach { track ->
+                    BindingCandidate(
+                        title = track.title,
+                        detail = "${track.artist} · ${track.album}",
+                        onClick = { onSelect(AudioBinding(AudioBindingSource.PHONE, track.mediaId.toString())) },
+                    )
+                }
+                Text("PC 主库（${pcMatches.size}）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 10.dp))
+                if (pcMatches.isEmpty()) {
+                    Text("没有匹配的 PC 曲库歌曲。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                pcMatches.forEach { track ->
+                    BindingCandidate(
+                        title = track.title,
+                        detail = "${track.artist} · ${track.album}",
+                        onClick = { onSelect(AudioBinding(AudioBindingSource.PC, track.id)) },
+                    )
+                }
+                if (localMatches.size == 30 || pcMatches.size == 30) {
+                    Text("每个来源最多显示 30 个结果，可用搜索缩小范围。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}
+
+@Composable
+private fun BindingCandidate(title: String, detail: String, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.Start) {
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                detail,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+private fun matchesBindingQuery(query: String, title: String, artist: String, album: String): Boolean {
+    val needle = query.trim()
+    if (needle.isEmpty()) return true
+    return title.contains(needle, ignoreCase = true) ||
+        artist.contains(needle, ignoreCase = true) ||
+        album.contains(needle, ignoreCase = true)
 }
 
 private fun formatOfflineBytes(bytes: Long): String {

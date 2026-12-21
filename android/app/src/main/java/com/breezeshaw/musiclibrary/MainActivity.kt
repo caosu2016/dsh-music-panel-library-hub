@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -63,6 +65,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.breezeshaw.musiclibrary.data.LibraryStats
+import com.breezeshaw.musiclibrary.data.AudioBinding
 import com.breezeshaw.musiclibrary.data.OnlinePlaylistSummary
 import com.breezeshaw.musiclibrary.data.PcTrack
 import com.breezeshaw.musiclibrary.data.BigPlaylistSong
@@ -99,6 +102,31 @@ class MainActivity : ComponentActivity() {
                 val qqWebLoginLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.StartActivityForResult(),
                 ) { viewModel.refreshQqLogin() }
+                var pendingDownloadAllowMetered by remember { mutableStateOf<Boolean?>(null) }
+                val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission(),
+                ) { granted ->
+                    val pending = pendingDownloadAllowMetered
+                    pendingDownloadAllowMetered = null
+                    if (!granted) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "未开启通知权限：离线下载仍会进行，但通知栏可能看不到进度。",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                    pending?.let { viewModel.downloadBigPlaylistOffline(it) }
+                }
+                val startBigPlaylistDownload: (Boolean) -> Unit = { allowMetered ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        pendingDownloadAllowMetered = allowMetered
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        viewModel.downloadBigPlaylistOffline(allowMetered)
+                    }
+                }
                 LaunchedEffect(hasPermission) {
                     if (hasPermission) viewModel.refresh()
                 }
@@ -137,10 +165,11 @@ class MainActivity : ComponentActivity() {
                     onRemoveFromBigPlaylist = viewModel::removeSongFromBigPlaylist,
                     onAddToBigPlaylist = viewModel::addOnlineSongToBigPlaylist,
                     onPlayBigPlaylist = viewModel::playBigPlaylist,
-                    onDownloadBigPlaylist = viewModel::downloadBigPlaylistOffline,
+                    onDownloadBigPlaylist = startBigPlaylistDownload,
                     onCancelBigPlaylistDownload = viewModel::cancelBigPlaylistDownload,
                     onRescanBigPlaylist = viewModel::rescanBigPlaylist,
                     onDeleteBigPlaylistOffline = viewModel::deleteBigPlaylistOffline,
+                    onBindBigPlaylistSong = viewModel::bindBigPlaylistSong,
                     onCheckUpdate = { viewModel.checkForAppUpdate(true) },
                     onInstallUpdate = {
                         state.updateReadyPath?.let { path ->
@@ -154,6 +183,9 @@ class MainActivity : ComponentActivity() {
                     onPrevious = viewModel::skipPrevious,
                     onNext = viewModel::skipNext,
                     onCyclePlaybackMode = viewModel::cyclePlaybackMode,
+                    onSeek = viewModel::seekToPosition,
+                    onSelectQueueItem = viewModel::selectPlaybackQueueItem,
+                    onSetSleepTimer = viewModel::setSleepTimer,
                 )
             }
         }
@@ -197,10 +229,11 @@ private fun LibraryScreen(
     onRemoveFromBigPlaylist: (BigPlaylistSong) -> Unit,
     onAddToBigPlaylist: (String, com.breezeshaw.musiclibrary.data.OnlineSong) -> Unit,
     onPlayBigPlaylist: (String?) -> Unit,
-    onDownloadBigPlaylist: () -> Unit,
+    onDownloadBigPlaylist: (Boolean) -> Unit,
     onCancelBigPlaylistDownload: () -> Unit,
     onRescanBigPlaylist: () -> Unit,
     onDeleteBigPlaylistOffline: () -> Unit,
+    onBindBigPlaylistSong: (BigPlaylistSong, AudioBinding?) -> Unit,
     onCheckUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
     onDismissUpdate: () -> Unit,
@@ -208,10 +241,14 @@ private fun LibraryScreen(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onCyclePlaybackMode: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onSelectQueueItem: (Int) -> Unit,
+    onSetSleepTimer: (SleepTimerOption) -> Unit,
 ) {
     val stats = remember(state.tracks) { state.tracks.stats() }
     var query by rememberSaveable { mutableStateOf("") }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var showNowPlaying by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(selectedTab, state.pcConfigured) {
         if (selectedTab == 2 && state.pcConfigured) {
             onRefreshOnline()
@@ -225,6 +262,20 @@ private fun LibraryScreen(
                 it.artist.contains(needle, ignoreCase = true) ||
                 it.album.contains(needle, ignoreCase = true)
         }
+    }
+    if (showNowPlaying && state.nowPlaying != null) {
+        NowPlayingScreen(
+            state = state,
+            onBack = { showNowPlaying = false },
+            onTogglePlayback = onTogglePlayback,
+            onPrevious = onPrevious,
+            onNext = onNext,
+            onSeek = onSeek,
+            onCyclePlaybackMode = onCyclePlaybackMode,
+            onSelectQueueItem = onSelectQueueItem,
+            onSetSleepTimer = onSetSleepTimer,
+        )
+        return
     }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -267,6 +318,7 @@ private fun LibraryScreen(
                     onNext = onNext,
                     playbackMode = state.playbackMode,
                     onCyclePlaybackMode = onCyclePlaybackMode,
+                    onOpenNowPlaying = { showNowPlaying = true },
                 )
             }
         },
@@ -289,6 +341,11 @@ private fun LibraryScreen(
                 onInstall = onInstallUpdate,
                 onDismiss = onDismissUpdate,
             )
+            if (selectedTab != 3) {
+                state.bigPlaylistDownloadProgress?.let { progress ->
+                    DownloadProgressStrip(progress, onClick = { selectedTab = 3 })
+                }
+            }
             if (selectedTab == 2) {
                 OnlinePlaylistTab(
                     state = state,
@@ -319,6 +376,7 @@ private fun LibraryScreen(
                     onCancelDownload = onCancelBigPlaylistDownload,
                     onRescan = onRescanBigPlaylist,
                     onDeleteOffline = onDeleteBigPlaylistOffline,
+                    onBindSong = onBindBigPlaylistSong,
                 )
                 return@Column
             }
@@ -514,6 +572,7 @@ private fun NowPlayingBar(
     onNext: () -> Unit,
     playbackMode: PlaybackMode,
     onCyclePlaybackMode: () -> Unit,
+    onOpenNowPlaying: () -> Unit,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -527,8 +586,8 @@ private fun NowPlayingBar(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (isPlaying) "正在播放" else "已选中", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f).clickable(onClick = onOpenNowPlaying)) {
+                    Text(if (isPlaying) "正在播放 · 点按展开" else "已选中 · 点按展开", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(track.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -564,6 +623,36 @@ private fun NowPlayingBar(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun DownloadProgressStrip(progress: BigPlaylistDownloadProgress, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (progress.waitingForNetwork) {
+                        "离线下载排队中 · 等待 Wi‑Fi · ${progress.playlistName}"
+                    } else {
+                        "离线下载 · ${progress.playlistName} · ${progress.processed}/${progress.total}"
+                    },
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text("查看", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            LinearProgressIndicator(
+                progress = { if (progress.total > 0) progress.processed.toFloat() / progress.total else 0f },
+                modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
+            )
         }
     }
 }
