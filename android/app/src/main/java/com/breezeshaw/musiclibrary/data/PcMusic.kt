@@ -244,11 +244,16 @@ class SubsonicClient(config: PcServerConfig) {
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 
-    private fun requestJson(view: String, parameters: Map<String, String> = emptyMap()): JSONObject {
+    private fun requestJson(
+        view: String,
+        parameters: Map<String, String> = emptyMap(),
+        connectTimeoutMs: Int = 8_000,
+        readTimeoutMs: Int = 25_000,
+    ): JSONObject {
         val address = endpoint(view, parameters)
         val connection = URL(address).openConnection() as HttpURLConnection
-        connection.connectTimeout = 8_000
-        connection.readTimeout = 25_000
+        connection.connectTimeout = connectTimeoutMs
+        connection.readTimeout = readTimeoutMs
         connection.requestMethod = "GET"
         connection.setRequestProperty("Accept", "application/json")
         connection.setRequestProperty("User-Agent", "BreezeMusic/0.1")
@@ -273,8 +278,12 @@ class SubsonicClient(config: PcServerConfig) {
         }
     }
 
-    fun ping(): PcServerInfo {
-        val response = requestJson("ping.view")
+    fun ping(connectTimeoutMs: Int = 8_000, readTimeoutMs: Int = 25_000): PcServerInfo {
+        val response = requestJson(
+            "ping.view",
+            connectTimeoutMs = connectTimeoutMs,
+            readTimeoutMs = readTimeoutMs,
+        )
         return PcServerInfo(
             type = response.optString("type", "navidrome"),
             serverVersion = response.optString("serverVersion", ""),
@@ -401,6 +410,19 @@ class SubsonicClient(config: PcServerConfig) {
 
 object PcSync {
     fun test(config: PcServerConfig): PcServerInfo = SubsonicClient(config).ping()
+
+    /**
+     * Quick reachability check for playback source selection. On cellular the
+     * LAN Subsonic address can be unreachable, so callers must not hand PC
+     * stream URLs to ExoPlayer without first knowing the host is usable.
+     * Returns false for both a network error and an authentication error.
+     */
+    fun isReachable(config: PcServerConfig, timeoutMs: Int = 2_500): Boolean = try {
+        SubsonicClient(config).ping(connectTimeoutMs = timeoutMs, readTimeoutMs = timeoutMs)
+        true
+    } catch (_: Exception) {
+        false
+    }
 
     fun sync(context: Context, config: PcServerConfig): List<PcTrack> {
         val client = SubsonicClient(config)

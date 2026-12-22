@@ -148,6 +148,7 @@ private data class ResolvedBigSong(
 private data class BigPlaylistScan(
     val playlist: BigPlaylist,
     val resolved: List<ResolvedBigSong>,
+    val pcStreamAllowed: Boolean,
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -157,6 +158,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application
     private var neteaseLoginJob: Job? = null
     private var autoSkipBudget = 0
+    /** Bumped for every new Media3 queue so an in-flight fallback can never retarget a newer queue. */
+    private var queueRevision = 0
+    /** Online candidates for each queue slot, used when a PC stream fails at playback time. */
+    private var onlineFallbackByIndex: List<List<OnlineSong>> = emptyList()
+    private val onlineFallbackAttempted = mutableSetOf<Int>()
     /** Process-lifetime only: closing the app (or a playlist update) drops this cache. */
     private val bigPlaylistScans = mutableMapOf<String, BigPlaylistScan>()
     private var bigPlaylistDetailRequest = 0
@@ -202,35 +208,79 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         override fun onPlayerError(error: PlaybackException) {
             val active = controller
-            val failedTitle = _uiState.value.nowPlaying?.title ?: "在线歌曲"
+            val failedIndex = active?.currentMediaItemIndex ?: -1
+            val failedItem = active?.currentMediaItem?.let(::playbackItem) ?: _uiState.value.nowPlaying
             val bigPlaylistId = activeBigPlaylistId
-            if (autoSkipBudget > 0 && active?.hasNextMediaItem() == true) {
-                autoSkipBudget--
-                active.seekToNextMediaItem()
-                if (bigPlaylistId != null) bigPlaylistScans.remove(bigPlaylistId)
-                _uiState.update {
-                    it.copy(
-                        isPlaying = false,
-                        error = null,
-                        onlineImportMessage = "“$failedTitle”播放失败，已自动跳到下一首。",
-                        bigPlaylistMessage = if (bigPlaylistId != null) {
-                            "“$failedTitle”播放失败，已自动跳到下一首；下次播放大歌单会重新扫描可播状态。"
-                        } else {
-                            it.bigPlaylistMessage
-                        },
-                    )
+            val candidates = onlineFallbackByIndex.getOrNull(failedIndex).orEmpty()
+            if (failedItem != null && failedItem.key.startsWith("pc:") &&
+                candidates.isNotEmpty() && onlineFallbackAttempted.add(failedIndex)
+            ) {
+                // The PC library was reachable when this queue was built but is
+                // not anymore (Wi-Fi lost, PC slept, stream restart). Give this
+                // same song one chance through the phone's online sources
+                // before falling back to the old "skip to next" safety net.
+                val revision = queueRevision
+                viewModelScope.launch {
+                    val replacement = withContext(Dispatchers.IO) { resolveFirstOnlineFallback(candidates) }
+                    val current = controller
+                    if (revision != queueRevision || current == null) return@launch
+                    val stillSameItem = current.currentMediaItemIndex == failedIndex &&
+                        current.currentMediaItem?.mediaId == failedItem.key
+                    if (!stillSameItem) return@launch
+                    if (replacement == null) {
+                        handlePlaybackFailure(failedItem, error, bigPlaylistId)
+                        return@launch
+                    }
+                    current.replaceMediaItem(failedIndex, mediaItem(replacement))
+                    current.prepare()
+                    current.play()
+                    val note = "《${failedItem.title}》连不上 PC 主库，已自动改用手机在线源播放。"
+                    _uiState.update {
+                        it.copy(
+                            nowPlaying = replacement,
+                            isPlaying = false,
+                            error = null,
+                            onlineImportMessage = note,
+                            bigPlaylistMessage = if (bigPlaylistId != null) note else it.bigPlaylistMessage,
+                        )
+                    }
+                    if (bigPlaylistId != null) bigPlaylistScans.remove(bigPlaylistId)
                 }
                 return
             }
+            handlePlaybackFailure(failedItem, error, bigPlaylistId)
+        }
+    }
+
+    private fun handlePlaybackFailure(failedItem: PlaybackItem?, error: PlaybackException, bigPlaylistId: String?) {
+        val active = controller
+        val failedTitle = failedItem?.title ?: _uiState.value.nowPlaying?.title ?: "在线歌曲"
+        if (autoSkipBudget > 0 && active?.hasNextMediaItem() == true) {
+            autoSkipBudget--
+            active.seekToNextMediaItem()
             if (bigPlaylistId != null) bigPlaylistScans.remove(bigPlaylistId)
-            val message = "播放“${_uiState.value.nowPlaying?.title ?: "未知歌曲"}”失败：${error.message ?: error.errorCodeName}"
             _uiState.update {
                 it.copy(
                     isPlaying = false,
-                    error = message,
-                    bigPlaylistError = if (bigPlaylistId != null) message else it.bigPlaylistError,
+                    error = null,
+                    onlineImportMessage = "“$failedTitle”播放失败，已自动跳到下一首。",
+                    bigPlaylistMessage = if (bigPlaylistId != null) {
+                        "“$failedTitle”播放失败，已自动跳到下一首；下次播放大歌单会重新扫描可播状态。"
+                    } else {
+                        it.bigPlaylistMessage
+                    },
                 )
             }
+            return
+        }
+        if (bigPlaylistId != null) bigPlaylistScans.remove(bigPlaylistId)
+        val message = "播放“${failedTitle}”失败：${error.message ?: error.errorCodeName}"
+        _uiState.update {
+            it.copy(
+                isPlaying = false,
+                error = message,
+                bigPlaylistError = if (bigPlaylistId != null) message else it.bigPlaylistError,
+            )
         }
     }
 
@@ -320,6 +370,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(nowPlaying = items[start], isPlaying = false, error = null) }
         viewModelScope.launch {
             val active = playbackController() ?: return@launch
+            beginPlaybackQueue(emptyList())
             active.setMediaItems(items.map(::mediaItem), start, 0)
             autoSkipBudget = 0
             active.prepare()
@@ -343,6 +394,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(nowPlaying = items[start], isPlaying = false, error = null) }
         viewModelScope.launch {
             val active = playbackController() ?: return@launch
+            beginPlaybackQueue(emptyList())
             active.setMediaItems(items.map(::mediaItem), start, 0)
             autoSkipBudget = 0
             active.prepare()
@@ -352,39 +404,65 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun matchPhoneLocal(song: OnlineSong): Track? = matchPhoneTrack(song, _uiState.value.tracks)
 
-    private suspend fun resolveMobileItem(song: OnlineSong): PlaybackItem? {
-        return try {
-            matchPhoneLocal(song)?.let { local ->
-                return PlaybackItem("local:${local.mediaId}", local.title, local.artist, local.uri)
+    /**
+     * Quick reachability check run once before building a playback queue. The
+     * PC library uses a LAN address, which is normally unreachable on cellular
+     * data; in that case PC matches must fall through to the phone's online
+     * providers instead of queueing a URL that will fail and be skipped.
+     */
+    private suspend fun pcPlaybackSourceAvailable(): Boolean {
+        val config = PcPreferences.read(app) ?: return false
+        return withContext(Dispatchers.IO) { PcSync.isReachable(config) }
+    }
+
+    /** Resolve a mobile-online-playlist entry, preferring local/offline audio. */
+    private suspend fun resolveMobileItem(song: OnlineSong, allowPcStream: Boolean): PlaybackItem? {
+        matchPhoneLocal(song)?.let { local ->
+            return PlaybackItem("local:${local.mediaId}", local.title, local.artist, local.uri)
+        }
+        // A downloaded PC file is local audio and always usable. A PC stream is
+        // only eligible when the caller proved the PC library is reachable.
+        matchPcTrack(song, _uiState.value.pcTracks)?.let { localPc ->
+            val offline = localPc.offlinePath?.takeIf { File(it).exists() }
+            val url = offline?.let { Uri.fromFile(File(it)).toString() }
+                ?: if (allowPcStream) PcSync.streamUrl(app, localPc.id) else null
+            if (!url.isNullOrBlank()) {
+                return PlaybackItem("pc:${localPc.id}", localPc.title, localPc.artist, url)
             }
-            // Unified-source priority for the POC: a current PC-library match
-            // (preferring a downloaded file) stays inside the same queue.
-            matchPcTrack(song, _uiState.value.pcTracks)?.let { localPc ->
-                val offline = localPc.offlinePath?.takeIf { File(it).exists() }
-                val url = offline?.let { Uri.fromFile(File(it)).toString() } ?: PcSync.streamUrl(app, localPc.id)
-                if (!url.isNullOrBlank()) {
-                    return PlaybackItem("pc:${localPc.id}", localPc.title, localPc.artist, url)
-                }
+        }
+        return resolveOnlineItem(song)
+    }
+
+    /** Resolve one online catalogue source through the phone's QQ/NetEase client. */
+    private suspend fun resolveOnlineItem(song: OnlineSong): PlaybackItem? = try {
+        when (song.provider) {
+            "netease" -> {
+                val stream = NeteaseClient.resolveSong(app, song.id)
+                if (stream.trialOnly) null
+                else PlaybackItem("netease:${song.id}", song.title, song.artist, stream.url)
             }
-            when (song.provider) {
-                "netease" -> {
-                    val stream = NeteaseClient.resolveSong(app, song.id)
-                    if (stream.trialOnly) null
-                    else PlaybackItem("netease:${song.id}", song.title, song.artist, stream.url)
-                }
-                "qq" -> {
-                    val mid = QqMusicClient.songMidFromExternalUrl(song.externalUrl) ?: return null
+            "qq" -> {
+                val mid = QqMusicClient.songMidFromExternalUrl(song.externalUrl)
+                if (mid == null) null
+                else {
                     val stream = QqMusicClient.resolveSong(mid, QqSessionStore.read(app))
                     PlaybackItem("qq:${song.id}", song.title, song.artist, stream.url)
                 }
-                else -> null
             }
-        } catch (_: Exception) {
-            null
+            else -> null
         }
+    } catch (_: Exception) {
+        null
     }
 
-    private fun resolveBoundPlaybackItem(song: BigPlaylistSong): PlaybackItem? {
+    private suspend fun resolveFirstOnlineFallback(candidates: List<OnlineSong>): PlaybackItem? {
+        for (candidate in candidates) {
+            resolveOnlineItem(candidate)?.let { return it }
+        }
+        return null
+    }
+
+    private fun resolveBoundPlaybackItem(song: BigPlaylistSong, allowPcStream: Boolean): PlaybackItem? {
         val binding = _uiState.value.bigPlaylistBindings[song.key] ?: return null
         return when (binding.source) {
             AudioBindingSource.PHONE -> {
@@ -395,14 +473,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             AudioBindingSource.PC -> {
                 val track = _uiState.value.pcTracks.firstOrNull { it.id == binding.mediaId } ?: return null
                 val localPath = track.offlinePath?.takeIf { File(it).isFile }
-                val uri = localPath?.let { Uri.fromFile(File(it)).toString() } ?: PcSync.streamUrl(app, track.id)
+                val uri = localPath?.let { Uri.fromFile(File(it)).toString() }
+                    ?: if (allowPcStream) PcSync.streamUrl(app, track.id) else null
                 uri?.let { PlaybackItem("pc:${track.id}", track.title, track.artist, it) }
             }
         }
     }
 
-    private suspend fun resolveBigPlaylistSong(playlistId: String, song: BigPlaylistSong): PlaybackItem? {
-        resolveBoundPlaybackItem(song)?.let { return it }
+    private suspend fun resolveBigPlaylistSong(
+        playlistId: String,
+        song: BigPlaylistSong,
+        allowPcStream: Boolean,
+    ): PlaybackItem? {
+        resolveBoundPlaybackItem(song, allowPcStream)?.let { return it }
         val offline = _uiState.value.offlineBigPlaylists
             .firstOrNull { it.playlist.id == playlistId }
             ?.audio
@@ -410,8 +493,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (offline != null && BigPlaylistOfflineStore.isUriUsable(app, offline.uri)) {
             return PlaybackItem("offline:$playlistId:${song.key}", song.title, song.artist, offline.uri)
         }
-        for (candidate in listOf(song.toOnlineSong()) + song.alternates) {
-            val item = resolveMobileItem(candidate)
+        for (candidate in bigSongOnlineCandidates(song)) {
+            val item = resolveMobileItem(candidate, allowPcStream)
             if (item != null) return item
         }
         return null
@@ -427,24 +510,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(onlineError = null, onlineImportMessage = "正在解析手机播放队列…") }
             try {
+                val allowPcStream = pcPlaybackSourceAvailable()
                 val songs = _uiState.value.onlineDetail?.songs ?: listOf(song)
                 val start = songs.indexOfFirst { it.id == song.id && it.provider == song.provider }.coerceAtLeast(0)
                 val candidates = songs.drop(start).take(12)
                 val items = ArrayList<PlaybackItem>()
+                val onlineFallbacks = ArrayList<List<OnlineSong>>()
                 var firstResolvedCandidate: OnlineSong? = null
                 var skipped = 0
                 for (candidate in candidates) {
-                    val item = withContext(Dispatchers.IO) { resolveMobileItem(candidate) }
+                    val item = withContext(Dispatchers.IO) { resolveMobileItem(candidate, allowPcStream) }
                     if (item == null) skipped++
                     else {
                         if (items.isEmpty()) firstResolvedCandidate = candidate
                         items += item
+                        onlineFallbacks += listOf(candidate)
                     }
                 }
                 if (items.isEmpty()) {
                     throw IllegalStateException("从这首起的最近 ${candidates.size} 首都没有完整可播放地址（可能需要登录或会员）")
                 }
                 val active = playbackController() ?: return@launch
+                beginPlaybackQueue(onlineFallbacks)
                 active.setMediaItems(items.map(::mediaItem), 0, 0)
                 autoSkipBudget = items.size - 1
                 active.prepare()
@@ -457,12 +544,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 else if (firstResolvedCandidate?.id == song.id && firstResolvedCandidate?.provider == song.provider) {
                     "从“${song.title}”开始（使用本地/PC 源）"
                 } else "“${song.title}”没有完整流已跳过，从“${first.title}”开始"
+                val pcFallbackNote = if (!allowPcStream && _uiState.value.pcConfigured) {
+                    "PC 主库当前连不上，已改用手机在线源。"
+                } else ""
                 _uiState.update {
                     it.copy(
                         nowPlaying = first,
                         isPlaying = false,
                         onlineError = null,
-                        onlineImportMessage = "手机播放队列：$startNote，向后尝试 ${candidates.size} 首，可完整播放 ${items.size} 首（手机本机 $phoneCount、PC $localCount、手机在线 $mobileOnlineCount），跳过 $skipped 首。",
+                        onlineImportMessage = "${pcFallbackNote}手机播放队列：$startNote，向后尝试 ${candidates.size} 首，可完整播放 ${items.size} 首（手机本机 $phoneCount、PC $localCount、手机在线 $mobileOnlineCount），跳过 $skipped 首。",
                     )
                 }
             } catch (error: Exception) {
@@ -497,6 +587,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     PlaybackItem("netease:29812407", "チームの地力", "林ゆうき", netease.url),
                 )
                 val active = playbackController() ?: return@launch
+                beginPlaybackQueue(emptyList())
                 active.setMediaItems(items.map(::mediaItem), 0, 0)
                 autoSkipBudget = 1
                 active.prepare()
@@ -588,6 +679,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshQqLogin() {
         _uiState.update { it.copy(qqLoggedIn = QqSessionStore.read(app) != null) }
+    }
+
+    /**
+     * Start accounting for a freshly installed Media3 queue. Online fallbacks
+     * are aligned by queue index and only apply to that exact queue revision.
+     */
+    private fun beginPlaybackQueue(onlineFallbacks: List<List<OnlineSong>>) {
+        queueRevision++
+        onlineFallbackByIndex = onlineFallbacks
+        onlineFallbackAttempted.clear()
     }
 
     private fun mediaItem(item: PlaybackItem): MediaItem =
@@ -1205,14 +1306,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         bigPlaylistBusy = true,
                         bigPlaylistError = null,
-                        bigPlaylistMessage = if (bigPlaylistScans[detail.id]?.playlist == detail) {
-                            "正在使用本次启动的扫描结果…"
-                        } else {
-                            "首次播放：正在扫描整张歌单（本次启动只扫描这一次）…"
-                        },
+                        bigPlaylistMessage = "正在确认 PC 主库是否可连接…",
                     )
                 }
-                var scan = bigPlaylistScans[detail.id]?.takeIf { it.playlist == detail }
+                val allowPcStream = pcPlaybackSourceAvailable()
+                var scan = bigPlaylistScans[detail.id]?.takeIf {
+                    it.playlist == detail && it.pcStreamAllowed == allowPcStream
+                }
                 if (scan == null) {
                     cacheHit = false
                     val resolved = ArrayList<ResolvedBigSong>()
@@ -1222,21 +1322,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             _uiState.update { state ->
                                 if (state.bigPlaylistDetail?.id == detail.id) {
                                     state.copy(
-                                        bigPlaylistMessage = "正在扫描“${detail.name}”：$index/${detail.songs.size}（本次启动只扫描一次）…",
+                                        bigPlaylistMessage = if (!allowPcStream) {
+                                            "PC 主库当前连不上，正在改用手机在线源扫描“${detail.name}”：$index/${detail.songs.size}…"
+                                        } else {
+                                            "正在扫描“${detail.name}”：$index/${detail.songs.size}（本次启动只扫描一次）…"
+                                        },
                                     )
                                 } else {
                                     state
                                 }
                             }
                         }
-                        val item = withContext(Dispatchers.IO) { resolveBigPlaylistSong(detail.id, song) }
+                        val item = withContext(Dispatchers.IO) {
+                            resolveBigPlaylistSong(detail.id, song, allowPcStream)
+                        }
                         if (item != null) resolved += ResolvedBigSong(song.key, index, item)
                     }
                     if (_uiState.value.bigPlaylistDetail != detail) {
                         throw IllegalStateException("大歌单内容刚刚更新，请重新点播放。")
                     }
-                    scan = BigPlaylistScan(detail, resolved)
+                    scan = BigPlaylistScan(detail, resolved, allowPcStream)
                     bigPlaylistScans[detail.id] = scan
+                } else {
+                    _uiState.update { it.copy(bigPlaylistMessage = "正在使用本次启动的扫描结果…") }
                 }
                 val entries = scan.resolved
                 if (entries.isEmpty()) {
@@ -1252,7 +1360,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (startPosition < 0) throw IllegalStateException("所选歌曲及其后面的歌曲当前都无法播放")
                 val active = playbackController() ?: throw IllegalStateException("播放器尚未就绪")
                 val items = entries.map { it.item }
+                val onlineFallbacks = entries.map { entry ->
+                    detail.songs.firstOrNull { it.key == entry.songKey }
+                        ?.let(::bigSongOnlineCandidates)
+                        .orEmpty()
+                }
                 activeBigPlaylistId = detail.id
+                beginPlaybackQueue(onlineFallbacks)
                 active.setMediaItems(items.map(::mediaItem), startPosition, 0)
                 autoSkipBudget = maxOf(0, items.size - 1)
                 active.prepare()
@@ -1269,13 +1383,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }.joinToString("、")
                 val prefix = if (cacheHit) "已复用本次启动的扫描结果" else "首次扫描完成并缓存到本次启动结束"
                 val skippedStart = if (startKey != null && entries.none { it.songKey == startKey }) "当前歌曲不可播，已从下一首可播曲目开始。" else ""
+                val pcFallbackNote = if (!allowPcStream && _uiState.value.pcConfigured) {
+                    "PC 主库当前连不上，已改用手机在线源。"
+                } else ""
                 _uiState.update {
                     it.copy(
                         bigPlaylistBusy = false,
                         bigPlaylistError = null,
                         nowPlaying = items[startPosition],
                         isPlaying = false,
-                        bigPlaylistMessage = "大歌单“${detail.name}”：$prefix。${items.size} 首可播（$sources），跳过 ${detail.songs.size - entries.size} 首。$skippedStart",
+                        bigPlaylistMessage = "大歌单“${detail.name}”：$pcFallbackNote$prefix。${items.size} 首可播（$sources），跳过 ${detail.songs.size - entries.size} 首。$skippedStart",
                     )
                 }
             } catch (error: Exception) {

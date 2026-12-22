@@ -1,5 +1,6 @@
 package com.breezeshaw.musiclibrary
 
+import com.breezeshaw.musiclibrary.data.BigPlaylistSong
 import com.breezeshaw.musiclibrary.data.OnlineSong
 import com.breezeshaw.musiclibrary.data.PcTrack
 import com.breezeshaw.musiclibrary.data.Track
@@ -30,3 +31,11 @@ internal fun matchPcTrack(song: OnlineSong, tracks: List<PcTrack>): PcTrack? {
         mediaMatchKey(track.title) == title && artistsMatch(song.artist, track.artist)
     }
 }
+
+/**
+ * Online fallback order for a big-playlist row: its original platform first,
+ * then cached cross-platform alternates, without resolving the same source
+ * twice when a merged row happens to repeat one.
+ */
+internal fun bigSongOnlineCandidates(song: BigPlaylistSong): List<OnlineSong> =
+    (listOf(song.toOnlineSong()) + song.alternates).distinctBy { it.provider to it.id }
