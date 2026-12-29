@@ -27,10 +27,11 @@ class QqWebLoginActivity : ComponentActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var loginSaved = false
     private var dialogOpened = false
+    private var loadStarted = false
 
     private val checkCookie = object : Runnable {
         override fun run() {
-            if (loginSaved || isFinishing) return
+            if (!loadStarted || loginSaved || isFinishing) return
             val cookie = CookieManager.getInstance().getCookie("https://y.qq.com").orEmpty()
             val hasKey = cookie.contains("qqmusic_key=") || cookie.contains("qm_keyst=")
             val hasUin = cookie.contains("qqmusic_uin=") || cookie.contains("uin=")
@@ -128,8 +129,19 @@ class QqWebLoginActivity : ComponentActivity() {
         }
         root.addView(webView)
         setContentView(root)
-        webView.loadUrl("https://y.qq.com/")
-        handler.post(checkCookie)
+        // Re-login is a user-triggered fresh login: clear the official site's
+        // old WebView cookies first, otherwise the poller can re-save the stale
+        // cookie and close before the user gets a chance to authenticate.
+        val cookies = CookieManager.getInstance()
+        cookies.removeAllCookies {
+            cookies.flush()
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                webView.loadUrl("https://y.qq.com/")
+                loadStarted = true
+                handler.post(checkCookie)
+            }
+        }
     }
 
     override fun onPause() {
@@ -139,7 +151,7 @@ class QqWebLoginActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (!loginSaved) handler.post(checkCookie)
+        if (loadStarted && !loginSaved) handler.post(checkCookie)
     }
 
     override fun onDestroy() {

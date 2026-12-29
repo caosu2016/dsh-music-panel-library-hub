@@ -259,6 +259,7 @@ private fun LibraryScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
+    var showAccountLogin by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(selectedTab, state.pcConfigured) {
         if (selectedTab == 2 && state.pcConfigured) {
             onRefreshOnline()
@@ -272,6 +273,20 @@ private fun LibraryScreen(
                 it.artist.contains(needle, ignoreCase = true) ||
                 it.album.contains(needle, ignoreCase = true)
         }
+    }
+    if (showAccountLogin) {
+        AccountLoginDialog(
+            state = state,
+            onDismiss = { showAccountLogin = false },
+            onOpenNeteaseLogin = {
+                showAccountLogin = false
+                onOpenNeteaseLogin()
+            },
+            onOpenQqLogin = {
+                showAccountLogin = false
+                onOpenQqLogin()
+            },
+        )
     }
     if (showNowPlaying && state.nowPlaying != null) {
         NowPlayingScreen(
@@ -315,6 +330,7 @@ private fun LibraryScreen(
                             Text(if (state.bigPlaylistLoading) "读取中…" else "刷新大歌单")
                         }
                     }
+                    TextButton(onClick = { showAccountLogin = true }) { Text("账号登录") }
                 },
             )
         },

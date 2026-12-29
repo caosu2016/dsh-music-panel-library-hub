@@ -26,10 +26,11 @@ class NeteaseWebLoginActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private val handler = Handler(Looper.getMainLooper())
     private var loginSaved = false
+    private var loadStarted = false
 
     private val checkCookie = object : Runnable {
         override fun run() {
-            if (loginSaved || isFinishing) return
+            if (!loadStarted || loginSaved || isFinishing) return
             val cookie = CookieManager.getInstance().getCookie("https://music.163.com").orEmpty()
             if (cookie.contains("MUSIC_U=")) {
                 loginSaved = true
@@ -97,8 +98,19 @@ class NeteaseWebLoginActivity : ComponentActivity() {
         }
         root.addView(webView)
         setContentView(root)
-        webView.loadUrl("https://music.163.com/m/login")
-        handler.post(checkCookie)
+        // An explicit login/re-login must not immediately reuse an old WebView
+        // cookie. The encrypted app session stays intact until a fresh login
+        // succeeds, so cancelling this screen leaves the previous state alone.
+        val cookies = CookieManager.getInstance()
+        cookies.removeAllCookies {
+            cookies.flush()
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                webView.loadUrl("https://music.163.com/m/login")
+                loadStarted = true
+                handler.post(checkCookie)
+            }
+        }
     }
 
     override fun onPause() {
@@ -108,7 +120,7 @@ class NeteaseWebLoginActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (!loginSaved) handler.post(checkCookie)
+        if (loadStarted && !loginSaved) handler.post(checkCookie)
     }
 
     override fun onDestroy() {

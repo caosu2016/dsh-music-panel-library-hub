@@ -528,7 +528,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 if (items.isEmpty()) {
-                    throw IllegalStateException("从这首起的最近 ${candidates.size} 首都没有完整可播放地址（可能需要登录或会员）")
+                    throw IllegalStateException("从这首起的最近 ${candidates.size} 首都没有完整可播放地址（可能需要登录或会员）。若之前保存的登录已失效，请点右上角“账号登录”重新登录后再试")
                 }
                 val active = playbackController() ?: return@launch
                 beginPlaybackQueue(onlineFallbacks)
@@ -1348,7 +1348,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val entries = scan.resolved
                 if (entries.isEmpty()) {
-                    throw IllegalStateException("整张歌单都没有当前可用的完整播放地址（可能需要连接 PC、登录或会员授权）")
+                    throw IllegalStateException("整张歌单都没有当前可用的完整播放地址（可能需要连接 PC、登录或会员授权）。若在局域网外且之前登录过手机音乐账号，请点右上角“账号登录”重新登录后再试")
                 }
                 val startPosition = if (startKey == null) {
                     0

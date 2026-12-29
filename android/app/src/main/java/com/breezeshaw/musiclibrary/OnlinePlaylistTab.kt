@@ -85,7 +85,7 @@ internal fun OnlinePlaylistTab(
             Column(Modifier.weight(1f)) {
                 Text("在线账号歌单", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(
-                    "歌单目录从 PC 读取；手机登录用于直接播放账号可用的歌曲，登录态加密保存在本机。",
+                    "歌单目录从 PC 读取；QQ 音乐 / 网易云可在本机直接登录，不需要同一局域网，登录态加密保存在本机。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -94,25 +94,42 @@ internal fun OnlinePlaylistTab(
                 Text(if (state.onlinePlaylistsLoading) "读取中…" else "刷新")
             }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (state.neteaseLoggedIn) {
-                Text("网易云已登录", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            } else {
-                TextButton(onClick = onOpenNeteaseLogin) { Text("网易云登录") }
-            }
-            if (state.qqLoggedIn) {
-                Text("QQ 音乐已登录", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            } else {
-                TextButton(onClick = onOpenQqLogin) { Text("QQ 音乐登录") }
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        ) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                MusicAccountStatusRow(
+                    providerLabel = "网易云音乐",
+                    saved = state.neteaseLoggedIn,
+                    onLogin = onOpenNeteaseLogin,
+                )
+                MusicAccountStatusRow(
+                    providerLabel = "QQ 音乐",
+                    saved = state.qqLoggedIn,
+                    onLogin = onOpenQqLogin,
+                )
+                Text(
+                    "登录失效或想换账号时点“重新登录”，不用连接 PC。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         NeteaseLoginPanel(state, onCancel = onCancelNeteaseLogin)
-        if (!state.neteaseLoggedIn && state.neteaseLoginQrUrl == null) {
-            TextButton(onClick = onStartNeteaseLogin) { Text("用另一台设备扫码登录") }
+        if (state.neteaseLoginQrUrl == null) {
+            TextButton(onClick = onStartNeteaseLogin) {
+                Text(if (state.neteaseLoggedIn) "用另一台设备扫码登录并更换网易云账号" else "用另一台设备扫码登录")
+            }
         }
         if (!state.pcConfigured) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("请先到“PC 主库”页连接 PC 主库和在线助手。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "未连接 PC 主库：在线歌单目录需要 PC 上的在线助手。手机音乐账号仍可在这里登录；已保存的大歌单可在“大歌单”页使用手机在线源。",
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             return
         }

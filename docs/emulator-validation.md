@@ -205,3 +205,12 @@
 - **在线歌单回退**：PC 可达时打开 QQ「我喜欢」歌单，移除 reverse 后点《銅鑼Gong4N <HNMT>》行的「手机播放」。提示「PC 主库当前连不上，已改用手机在线源。手机播放队列：“銅鑼Gong4N <HNMT>”没有完整流已跳过，从“It’s Going Down Now”开始，向后尝试 12 首，可完整播放 4 首（手机本机 0、PC 0、手机在线 4），跳过 8 首。」；随后《It’s Going Down Now》播放，MediaSession 为 `PLAYING`。
 - **中途断 PC**：恢复 reverse 后重新点「播放大歌单」，扫描为「离线保存 2、PC 主库 87、手机在线 40」，正在播放页显示「播放来源：PC 主库」。移除 reverse，点「下一首」；约 8 秒内页面仍显示《白鸽之诗 Columbina's Poem》，来源变为「QQ 音乐在线」，返回大歌单页可见「《白鸽之诗 Columbina's Poem》连不上 PC 主库，已自动改用手机在线源播放。」，没有跳过该曲。期间 logcat 无 FATAL/AndroidRuntime 崩溃。
 - **清理与未验证**：强停 App，删除本轮为测试创建的离线快照，移除 reverse，并把模拟器 PC 地址改回 `192.168.1.4:4533`；Hub 大歌单未改动，仍只有原「大歌单白日曲」279 首。真机、真实 Wi‑Fi→蜂窝切换未验证；蜂窝下首次 279 首解析约 50 秒（有进度）属于已知体验代价；PC 主库标签页直接点歌仍只显示连接错误，不转在线。
+
+### 0.12.0-poc22：局域网外随时登录 / 重新登录手机音乐账号
+
+环境：Android 16 模拟器 `BreezeTest`，versionCode 37 / `0.12.0-poc22`（40,371,981 字节，SHA-256 `d1309cefab27a1bf5dcd1d5bb90e5f2b13c5e97ed882a4e76d32ab1fbbcc4872`）。5G 蜂窝为唯一默认网络、Wi‑Fi 关闭、App 数据已清空、未连接 PC。旧版 POC21 已安装（versionCode 36）；`adb install -r` 覆盖成功，证书 SHA-256 与旧 APK 同为 `79950023e4f087a9284740442ad382ce3e2a638118f6db1245b8540dd49a6dc7`。
+
+- **入口不依赖 PC**：清空数据启动后，顶栏「账号登录」在「本机曲库」「大歌单」都可见（`D:\AndroidDev\poc22-home.png`、`poc22-big.png`）。点开对话框显示两平台「未登录 / 登录」，并写明“在这台手机上直接登录，用移动数据也可以，不需要连接 PC 主库或处在同一局域网”（`poc22-dialog.png`）。切到「在线歌单」显示同一账号卡片，原先的“请先到 PC 主库连接”文案已改为说明在线歌单目录需要 PC，但手机账号仍可登录、已存大歌单可走手机在线源（`poc22-online-no-pc.png`）。
+- **蜂窝下官网登录页可用**：从对话框点网易云「登录」，`NeteaseWebLoginActivity` 加载官方 `music.163.com/m/login`，页面出现「登录『网易云音乐』账号」「手机号登录」「QQ登录」「微博登录」，未出现网络错误（`poc22-netease-login.png`）；点取消返回 App。点 QQ「登录」后，`QqWebLoginActivity` 加载 `y.qq.com` 并自动弹出官方 QQ/微信登录窗，可见「扫码登录」「账密登录」（`poc22-qq-login.png`）。在线歌单页点「用另一台设备扫码登录」，网易云二维码面板正常显示“请打开网易云音乐 App，扫描二维码登录”（`poc22-qr.png`）；点取消关闭。
+- **已保存态与重登（假 Cookie，仅模拟器测试）**：经 WebView DevTools 在测试用登录页注入 `qqmusic_key=FAKE_RELOGIN_TEST_KEY`、`qqmusic_uin=123456789`，以及在网易云页注入 `MUSIC_U=FAKE_RELOGIN_TEST_SESSION`；既有 Cookie 检测随即把假值加密保存并返回，证明“已保存登录”分支和两个平台的加密保存路径会被触发。对话框随后显示网易云/QQ 均「已保存登录」且各自保留「重新登录」（`poc22-both-saved.png`）；在线歌单页复用同一行组件。分别点两家的「重新登录」后，登录 Activity 在 9 秒和 8 秒后仍停留在官方页（不会瞬间关闭）；经 DevTools 读取，`qqmusic_key` / `qqmusic_uin` / `MUSIC_U` 均已消失，只剩新生成的匿名浏览 Cookie。说明重登前清旧 WebView Cookie 生效，旧代码遇到的“保存过 Cookie 就看不到重登按钮 / 重登页秒退”路径已消除。
+- **清理与未验证**：强制停止 App、清除 App 数据（假 Cookie 会话一并删除）、关闭模拟器并移除测试用的 `adb forward` 端口转发。本轮**没有使用真实账号**登录；真账号认证、会员曲授权、平台主动失效后的真实播放恢复和真实手机蜂窝/Wi‑Fi 切换未复测。仅验证了入口可达、官方页可用、已保存态的按钮与重登清理逻辑；App 仍不主动校验 Cookie 是否仍被平台接受。
